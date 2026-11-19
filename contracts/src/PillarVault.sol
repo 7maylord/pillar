@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.26;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {IUnlockCallback} from "@uniswap/v4-core/src/interfaces/callback/IUnlockCallback.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
+import {Pool} from "@uniswap/v4-core/src/libraries/Pool.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {PillarHook} from "./PillarHook.sol";
+import {MandateTerms, IServiceEscrowBinding} from "./interfaces/IPillar.sol";
+import {PositionRegistry} from "./libraries/PositionRegistry.sol";
+import {ServiceAccounting} from "./libraries/ServiceAccounting.sol";
+
+contract PillarVault is IUnlockCallback {
+    using SafeERC20 for IERC20;
+    using TransientStateLibrary for IPoolManager;
+    using StateLibrary for IPoolManager;
+    using PoolIdLibrary for PoolKey;
+
+    enum Operation {
+        Add,
+        Collect,
+        Unwind,
+        Rebalance
+    }
+
+    enum RebalanceStatus {
+        Ready,
+        Unbound,
+        Busy,
+        CoreUnlocked,
+        NotActive,
+        Expired,
+        Cooldown
+    }
+
+    struct Target {
+        int24 lower;
+        int24 upper;
+        uint128 liquidity;
+    }
+
+    struct RebalancePlan {
+        uint256 nonce;
+        uint64 deadline;
+        int24 expectedTick;
+        uint24 maxTickDrift;
+        Target[] targets;
+        uint256 maxAmount0;
+        uint256 maxAmount1;
+        uint256 minIdle0;
+        uint256 minIdle1;
+    }
+
+    uint24 public constant MIN_WIDTH = 240;
+    uint24 public constant MAX_WIDTH = 12000;
+    uint24 public constant MAX_CENTER_SHIFT = 600;
+    uint24 public constant MAX_TICK_DRIFT = 60;
+    uint64 public constant COOLDOWN = 60;
+    uint64 public constant MAX_PLAN_LIFETIME = 60;
+    uint128 public immutable maxPositionLiquidity;
+    bytes32 public immutable policyHash;
+    address public operator;
+    uint256 public operationNonce;
+    uint256 public lastRebalanceAt;
+
+    IPoolManager public immutable poolManager;
+    PillarHook public immutable hook;
+    address public immutable manager;
+    address public immutable bootstrapper;
+    address public escrow;
+    bool public operationInProgress;
+    bytes32 private pendingOperation;
+    PoolKey private key;
+
+    error Unauthorized();
+    error InvalidBinding();
+    error AlreadyBound();
+    error OperationInProgress();
+    error PoolManagerUnlocked();
+    error InvalidCallback();
+    error CapitalLocked();
+    error SetupClosed();
+    error InvalidLiquidity();
+    error NeedsInventory(address token, uint256 available, uint256 required);
+    error UnsupportedTransfer();
+    error UnsettledDelta();
+    error RebalanceUnavailable(RebalanceStatus status);
+    error InvalidNonce();
+    error InvalidDeadline();
+    error TickDrift();
+    error InvalidTargets();
+    error CenterShift();
+    error ContributionExceeded();
+    error IdleBalanceTooLow();
+    error UnqualifiedRepair();
+
+    event Bound(address indexed escrow);
+    event Deposited(uint256 amount0, uint256 amount1);
+    event Withdrawn(uint256 amount0, uint256 amount1);
+    event OperationCompleted(Operation operation, int256 delta0, int256 delta1);
+    event FeesCollected(uint256 amount0, uint256 amount1);
+    event OperatorChanged(address indexed operator, uint256 nonce);
+    event Rebalanced(uint256 indexed nonce, address indexed caller, int24 tick, uint256 idle0, uint256 idle1);
+
+    constructor(IPoolManager poolManager_, PillarHook hook_, address manager_, address bootstrapper_) {
+        if (
+            address(poolManager_).code.length == 0 || address(hook_).code.length == 0 || manager_ == address(0)
+                || bootstrapper_ == address(0) || address(hook_.poolManager()) != address(poolManager_)
+        ) revert InvalidBinding();
+        poolManager = poolManager_;
+        hook = hook_;
+        manager = manager_;
+        bootstrapper = bootstrapper_;
+        PillarHook.Config memory config = hook_.getConfig();
+        if (config.tickSpacing != 60) revert InvalidBinding();
+        key = PoolKey(config.currency0, config.currency1, config.fee, config.tickSpacing, IHooks(address(hook_)));
+        maxPositionLiquidity = Pool.tickSpacingToMaxLiquidityPerTick(config.tickSpacing);
+        policyHash = keccak256(
+            abi.encode(
+                keccak256("PILLAR_RECENTER_V1"),
+                config.tickSpacing,
+                uint8(3),
+                MIN_WIDTH,
+                MAX_WIDTH,
+                MAX_CENTER_SHIFT,
+                MAX_TICK_DRIFT,
+                COOLDOWN,
+                MAX_PLAN_LIFETIME,
+                maxPositionLiquidity
+            )
+        );
+    }
+
+    modifier onlyManager() {
+        if (msg.sender != manager) revert Unauthorized();
+        _;
+    }
+
+    modifier onlyManagerOrOperator() {
+        if (msg.sender != manager && (operator == address(0) || msg.sender != operator)) revert Unauthorized();
+        _;
+    }
+
+    // Also guards ERC-20 transfers, so their callbacks cannot change the service lifecycle.
+    modifier idleOperation() {
+        if (operationInProgress) revert OperationInProgress();
+        if (poolManager.isUnlocked()) revert PoolManagerUnlocked();
+        if (escrow == address(0) || hook.vault() != address(this) || hook.escrow() != escrow) revert InvalidBinding();
+        operationInProgress = true;
+        _;
+        operationInProgress = false;
+    }
+
+    function bindEscrow(address escrow_) external {
+        if (msg.sender != bootstrapper) revert Unauthorized();
+        if (escrow != address(0)) revert AlreadyBound();
+        if (escrow_.code.length == 0 || hook.vault() != address(this) || hook.escrow() != escrow_) {
+            revert InvalidBinding();
+        }
+        IServiceEscrowBinding candidate = IServiceEscrowBinding(escrow_);
+        MandateTerms memory terms = candidate.getTerms();
+        if (
+            candidate.hook() != address(hook) || candidate.vault() != address(this) || terms.manager != manager
+                || PoolId.unwrap(terms.poolId) != PoolId.unwrap(key.toId()) || candidate.termsHash() != hook.termsHash()
+                || candidate.termsHash() != keccak256(abi.encode(block.chainid, terms, address(hook), address(this)))
+        ) revert InvalidBinding();
+        escrow = escrow_;
+        emit Bound(escrow_);
+    }
+
+    function deposit(uint256 amount0, uint256 amount1) external onlyManager idleOperation {
+        _deposit(key.currency0, amount0);
+        _deposit(key.currency1, amount1);
+        emit Deposited(amount0, amount1);
+    }
+
+    /// @notice Establish positions before activation. Active management uses the bounded repair plan (M4).
+    function addLiquidity(int24 lower, int24 upper, uint128 liquidity) external onlyManager idleOperation {
+        (ServiceAccounting.Clock memory clock,) = hook.getClock();
+        if (clock.started || clock.isSealed) revert SetupClosed();
+        if (liquidity == 0 || liquidity > uint128(type(int128).max)) revert InvalidLiquidity();
+        _unlock(
+            Operation.Add,
+            ModifyLiquidityParams(lower, upper, int256(uint256(liquidity)), PositionRegistry.saltFor(lower, upper))
+        );
+    }
+
+    function collectFees() external onlyManagerOrOperator idleOperation {
+        _unlock(Operation.Collect, ModifyLiquidityParams(0, 0, 0, bytes32(0)));
+    }
+
+    function setOperator(address operator_) external onlyManager idleOperation {
+        operator = operator_;
+        // Rotation invalidates prepared plans, including if the old address returns.
+        ++operationNonce;
+        emit OperatorChanged(operator_, operationNonce);
+    }
+
+    function canRebalance() public view returns (RebalanceStatus status, uint256 nonce, uint256 nextAllowedAt) {
+        nonce = operationNonce;
+        nextAllowedAt = lastRebalanceAt == 0 ? 0 : lastRebalanceAt + COOLDOWN;
+        if (escrow == address(0)) return (RebalanceStatus.Unbound, nonce, nextAllowedAt);
+        if (operationInProgress) return (RebalanceStatus.Busy, nonce, nextAllowedAt);
+        if (poolManager.isUnlocked()) return (RebalanceStatus.CoreUnlocked, nonce, nextAllowedAt);
+        return (_serviceStatus(nextAllowedAt), nonce, nextAllowedAt);
+    }
+
+    function _serviceStatus(uint256 nextAllowedAt) private view returns (RebalanceStatus) {
+        (ServiceAccounting.Clock memory clock,) = hook.getClock();
+        if (!clock.started || clock.isSealed) return RebalanceStatus.NotActive;
+        if (block.timestamp >= clock.endTime) return RebalanceStatus.Expired;
+        if (block.timestamp < nextAllowedAt) return RebalanceStatus.Cooldown;
+        return RebalanceStatus.Ready;
+    }
+
+    function rebalance(RebalancePlan calldata plan) external onlyManagerOrOperator idleOperation {
+        RebalanceStatus status = _serviceStatus(lastRebalanceAt == 0 ? 0 : lastRebalanceAt + COOLDOWN);
+        if (status != RebalanceStatus.Ready) revert RebalanceUnavailable(status);
+        if (plan.nonce != operationNonce) revert InvalidNonce();
+        if (plan.deadline < block.timestamp || plan.deadline - block.timestamp > MAX_PLAN_LIFETIME) {
+            revert InvalidDeadline();
+        }
+        (, int24 tick,,) = poolManager.getSlot0(key.toId());
+        if (
+            plan.expectedTick < TickMath.MIN_TICK || plan.expectedTick > TickMath.MAX_TICK
+                || plan.maxTickDrift > MAX_TICK_DRIFT || _abs(int256(tick) - plan.expectedTick) > plan.maxTickDrift
+        ) revert TickDrift();
+        _validateTargets(plan.targets, tick);
+        uint256 before0 = IERC20(Currency.unwrap(key.currency0)).balanceOf(address(this));
+        uint256 before1 = IERC20(Currency.unwrap(key.currency1)).balanceOf(address(this));
+        _execute(abi.encode(Operation.Rebalance, abi.encode(plan)));
+        uint256 after0 = IERC20(Currency.unwrap(key.currency0)).balanceOf(address(this));
+        uint256 after1 = IERC20(Currency.unwrap(key.currency1)).balanceOf(address(this));
+        if (
+            (before0 > after0 && before0 - after0 > plan.maxAmount0)
+                || (before1 > after1 && before1 - after1 > plan.maxAmount1)
+        ) {
+            revert ContributionExceeded();
+        }
+        if (after0 < plan.minIdle0 || after1 < plan.minIdle1) revert IdleBalanceTooLow();
+        (,, bool qualified, bool measurementActive) = hook.getDepth();
+        if (!qualified || !measurementActive) revert UnqualifiedRepair();
+        uint256 completedNonce = operationNonce++;
+        lastRebalanceAt = block.timestamp;
+        emit Rebalanced(completedNonce, msg.sender, tick, after0, after1);
+    }
+
+    function _validateTargets(Target[] calldata targets, int24 tick) internal view {
+        if (targets.length == 0 || targets.length > 3) revert InvalidTargets();
+        PositionRegistry.Position[3] memory positions = hook.getPositions();
+        int256 previousCenterTwice;
+        bool found;
+        for (uint256 i; i < 3; ++i) {
+            if (positions[i].range.liquidity != 0) {
+                previousCenterTwice = int256(positions[i].tickLower) + positions[i].tickUpper;
+                found = true;
+                break;
+            }
+        }
+        if (!found) revert InvalidTargets();
+        int256 spacing = key.tickSpacing;
+        int256 aligned = int256(tick) / spacing;
+        if (tick < 0 && int256(tick) % spacing != 0) --aligned;
+        aligned *= spacing;
+        for (uint256 i; i < targets.length; ++i) {
+            Target calldata target = targets[i];
+            int256 width = int256(target.upper) - target.lower;
+            if (
+                target.lower < TickMath.MIN_TICK || target.upper > TickMath.MAX_TICK || target.lower % spacing != 0
+                    || target.upper % spacing != 0 || width < int256(uint256(MIN_WIDTH))
+                    || width > int256(uint256(MAX_WIDTH)) || target.liquidity == 0
+                    || target.liquidity > maxPositionLiquidity
+            ) revert InvalidTargets();
+            for (uint256 j; j < i; ++j) {
+                if (target.lower == targets[j].lower && target.upper == targets[j].upper) revert InvalidTargets();
+            }
+            int256 centerTwice = int256(target.lower) + target.upper;
+            if (_abs(centerTwice - previousCenterTwice) > uint256(MAX_CENTER_SHIFT) * 2) revert CenterShift();
+            if (i == 0) {
+                if (width % (2 * spacing) != 0) revert InvalidTargets();
+                int256 minCenter = int256(TickMath.minUsableTick(key.tickSpacing)) + width / 2;
+                int256 maxCenter = int256(TickMath.maxUsableTick(key.tickSpacing)) - width / 2;
+                if (aligned < minCenter) aligned = minCenter;
+                if (aligned > maxCenter) aligned = maxCenter;
+                if (centerTwice != aligned * 2) revert InvalidTargets();
+            }
+        }
+    }
+
+    function _abs(int256 value) private pure returns (uint256) {
+        return uint256(value < 0 ? -value : value);
+    }
+
+    function unwind() external onlyManager idleOperation {
+        _requireCapitalUnlocked();
+        _unlock(Operation.Unwind, ModifyLiquidityParams(0, 0, 0, bytes32(0)));
+    }
+
+    function withdraw(uint256 amount0, uint256 amount1) external onlyManager idleOperation {
+        _requireCapitalUnlocked();
+        _transferExact(IERC20(Currency.unwrap(key.currency0)), manager, amount0);
+        _transferExact(IERC20(Currency.unwrap(key.currency1)), manager, amount1);
+        emit Withdrawn(amount0, amount1);
+    }
+
+    function _requireCapitalUnlocked() private view {
+        (ServiceAccounting.Clock memory clock,) = hook.getClock();
+        if (clock.started && !clock.isSealed) revert CapitalLocked();
+    }
+
+    function _unlock(Operation operation, ModifyLiquidityParams memory params) private {
+        _execute(abi.encode(operation, abi.encode(params)));
+    }
+
+    function _execute(bytes memory data) private {
+        pendingOperation = keccak256(data);
+        poolManager.unlock(data);
+        if (pendingOperation != bytes32(0) || poolManager.isUnlocked()) revert InvalidCallback();
+    }
+
+    function unlockCallback(bytes calldata data) external returns (bytes memory) {
+        if (
+            msg.sender != address(poolManager) || !operationInProgress || pendingOperation == bytes32(0)
+                || pendingOperation != keccak256(data) || !poolManager.isUnlocked()
+        ) revert InvalidCallback();
+        // Consume before external calls so the expected callback cannot be replayed or nested.
+        pendingOperation = bytes32(0);
+        (Operation operation, bytes memory payload) = abi.decode(data, (Operation, bytes));
+        uint256 fees0;
+        uint256 fees1;
+        if (operation == Operation.Add) {
+            poolManager.modifyLiquidity(key, abi.decode(payload, (ModifyLiquidityParams)), "");
+        } else {
+            PositionRegistry.Position[3] memory positions = hook.getPositions();
+            for (uint256 i; i < 3; ++i) {
+                PositionRegistry.Position memory position = positions[i];
+                if (position.range.liquidity == 0) continue;
+                ModifyLiquidityParams memory params = ModifyLiquidityParams(
+                    position.tickLower,
+                    position.tickUpper,
+                    operation == Operation.Collect ? int256(0) : -int256(uint256(position.range.liquidity)),
+                    PositionRegistry.saltFor(position.tickLower, position.tickUpper)
+                );
+                (, BalanceDelta fees) = poolManager.modifyLiquidity(key, params, "");
+                // Fees are already included in the caller's net delta; these values are reporting only.
+                fees0 += uint128(fees.amount0());
+                fees1 += uint128(fees.amount1());
+            }
+        }
+        if (operation == Operation.Rebalance) {
+            RebalancePlan memory plan = abi.decode(payload, (RebalancePlan));
+            for (uint256 i; i < plan.targets.length; ++i) {
+                Target memory target = plan.targets[i];
+                poolManager.modifyLiquidity(
+                    key,
+                    ModifyLiquidityParams(
+                        target.lower,
+                        target.upper,
+                        int256(uint256(target.liquidity)),
+                        PositionRegistry.saltFor(target.lower, target.upper)
+                    ),
+                    ""
+                );
+            }
+        }
+        int256 delta0 = poolManager.currencyDelta(address(this), key.currency0);
+        int256 delta1 = poolManager.currencyDelta(address(this), key.currency1);
+        _settle(key.currency0, delta0);
+        _settle(key.currency1, delta1);
+        if (
+            poolManager.currencyDelta(address(this), key.currency0) != 0
+                || poolManager.currencyDelta(address(this), key.currency1) != 0
+        ) revert UnsettledDelta();
+        emit OperationCompleted(operation, delta0, delta1);
+        if (operation == Operation.Collect) emit FeesCollected(fees0, fees1);
+        return "";
+    }
+
+    function _deposit(Currency currency, uint256 amount) private {
+        if (amount == 0) return;
+        IERC20 token = IERC20(Currency.unwrap(currency));
+        uint256 beforeBalance = token.balanceOf(address(this));
+        uint256 beforeManager = token.balanceOf(manager);
+        token.safeTransferFrom(manager, address(this), amount);
+        if (
+            token.balanceOf(address(this)) != beforeBalance + amount
+                || token.balanceOf(manager) != beforeManager - amount
+        ) {
+            revert UnsupportedTransfer();
+        }
+    }
+
+    function _transferExact(IERC20 token, address recipient, uint256 amount) private {
+        if (amount == 0) return;
+        uint256 beforeBalance = token.balanceOf(address(this));
+        if (beforeBalance < amount) revert NeedsInventory(address(token), beforeBalance, amount);
+        uint256 beforeRecipient = token.balanceOf(recipient);
+        token.safeTransfer(recipient, amount);
+        if (
+            token.balanceOf(address(this)) != beforeBalance - amount
+                || token.balanceOf(recipient) != beforeRecipient + amount
+        ) {
+            revert UnsupportedTransfer();
+        }
+    }
+
+    function _settle(Currency currency, int256 delta) private {
+        IERC20 token = IERC20(Currency.unwrap(currency));
+        if (delta < 0) {
+            uint256 amount = uint256(-delta);
+            poolManager.sync(currency);
+            _transferExact(token, address(poolManager), amount);
+            if (poolManager.settle() != amount) revert UnsupportedTransfer();
+        } else if (delta > 0) {
+            uint256 amount = uint256(delta);
+            uint256 beforeBalance = token.balanceOf(address(this));
+            uint256 beforeManager = token.balanceOf(address(poolManager));
+            poolManager.take(currency, address(this), amount);
+            if (
+                token.balanceOf(address(this)) != beforeBalance + amount
+                    || token.balanceOf(address(poolManager)) != beforeManager - amount
+            ) {
+                revert UnsupportedTransfer();
+            }
+        }
+    }
+}
