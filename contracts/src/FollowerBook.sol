@@ -4,6 +4,7 @@ pragma solidity 0.8.26;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {CuratorRegistry} from "./CuratorRegistry.sol";
 import {MandateTerms, IPillarHook, IServiceEscrowBinding} from "./interfaces/IPillar.sol";
 import {ServiceAccounting} from "./libraries/ServiceAccounting.sol";
 
@@ -15,6 +16,8 @@ contract FollowerBook {
     using SafeERC20 for IERC20;
 
     uint256 private constant SHARE_OFFSET = 1_000_000;
+    uint256 private constant BASE_CAPACITY = 10_000e18;
+    uint256 private constant CAPACITY_PER_QUALIFIED_SECOND = 10e18;
     IERC20 public immutable token0;
     IERC20 public immutable token1;
     IServiceEscrowBinding public immutable escrow;
@@ -28,6 +31,7 @@ contract FollowerBook {
     error InvalidShares();
     error ServiceAssetsLocked();
     error StillActive();
+    error CapacityExceeded(uint256 requested, uint256 allowed);
 
     event Transfer(address indexed from, address indexed to, uint256 shares);
     event Deposited(address indexed follower, uint256 shares, uint256 amount0, uint256 amount1);
@@ -44,9 +48,22 @@ contract FollowerBook {
         escrow = IServiceEscrowBinding(escrow_);
     }
 
+    /// @notice Maximum follower assets, growing with the manager's verified qualified seconds.
+    function capacity() public view returns (uint256) {
+        address registry_ = escrow.registry();
+        if (registry_ == address(0)) return BASE_CAPACITY;
+        address manager = escrow.getTerms().manager;
+        uint256 count = CuratorRegistry(registry_).count(manager);
+        if (count == 0) return BASE_CAPACITY;
+        CuratorRegistry.Record memory last = CuratorRegistry(registry_).at(manager, count - 1);
+        return BASE_CAPACITY + uint256(last.qualifiedSeconds) * CAPACITY_PER_QUALIFIED_SECOND;
+    }
+
     function deposit(uint256 amount0, uint256 amount1) external returns (uint256 shares) {
         uint256 assets = amount0 + amount1;
         if (assets == 0) revert InvalidShares();
+        uint256 allowed = capacity();
+        if (idle0 + idle1 + assets > allowed) revert CapacityExceeded(idle0 + idle1 + assets, allowed);
         uint256 supply = totalShares;
         shares = supply == 0 ? assets : Math.mulDiv(assets, supply + SHARE_OFFSET, idle0 + idle1 + 1);
         totalShares += shares;

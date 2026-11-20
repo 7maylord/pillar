@@ -251,9 +251,11 @@ manager's measured service payment to a follower recipient;
 `FollowerBook.pullYield`/`claimYield` distribute it pro rata. Shares live in a
 sibling contract because inlining ERC-20 accounting exceeded EIP-170; the vault
 is kept deployable with `via_ir` and `optimizer_runs = 1` (22,977-byte runtime).
-Eight new Solidity tests pass; 131 Solidity tests and 18 Node tests pass overall.
-Consent-filtered rebalance contributions and registry-gated capacity are
-specified in the production plan but not implemented.
+Nine new Solidity tests pass; 132 Solidity tests and 18 Node tests pass overall.
+`FollowerBook.capacity()` gates new deposits by the manager's latest verified
+qualified seconds from the `CuratorRegistry`. Consent-filtered rebalance
+contributions are specified but not implemented; follower assets are never
+committed to rebalances, so consent filtering has no effect in this version.
 
 ## Implementation decisions
 

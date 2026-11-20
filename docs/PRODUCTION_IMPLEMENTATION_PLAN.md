@@ -226,9 +226,10 @@ EIP-170 forced a structural change: adding ERC-20 share accounting to
 `via_ir` pipeline with `optimizer_runs = 1` keeps the vault at 22,977 bytes, and
 shares live in a small sibling `FollowerBook` that holds its own assets. It is
 not a manager wrapper and cannot impair vault capital, but it is not literally
-inside the vault. Slices 1 and 3 of the twist (share accounting and service
-yield) are implemented locally; slice 2 (consent filtering) and reputation-gated
-capacity remain designed but not implemented. During a live service, exit is via
+inside the vault. Share accounting, service yield and registry-gated capacity
+are implemented locally. Slice 2 (consent filtering) is not implemented and is
+currently moot: follower assets are never committed to rebalances, so there is
+no rebalance action to consent to. During a live service, exit is via
 transferable shares; unconditional redemption follows settlement. This is not
 marketed as guaranteed fair-value exit during an active mandate.
 

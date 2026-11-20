@@ -36,6 +36,7 @@ interface IServiceEscrowBinding {
     function termsHash() external view returns (bytes32);
     function getTerms() external view returns (MandateTerms memory);
     function claimFor(address beneficiary) external;
+    function registry() external view returns (address);
 }
 
 interface IPillarVaultState {

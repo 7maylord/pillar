@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.26;
 
+import {CuratorRegistry} from "../../src/CuratorRegistry.sol";
 import {FollowerBook} from "../../src/FollowerBook.sol";
 import {ServiceEscrow} from "../../src/ServiceEscrow.sol";
 import {VaultFixture} from "../fixtures/VaultFixture.sol";
@@ -83,6 +84,21 @@ contract FollowerSharesTest is VaultFixture {
         escrow.setFollowerRecipient(address(this), 1000);
         vm.expectRevert(ServiceEscrow.InvalidFollowerSplit.selector);
         escrow.setFollowerRecipient(address(this), 1001);
+    }
+
+    function test_CapacityGrowsWithVerifiedCuratorRecord() public {
+        FollowerBook book = _book();
+        assertEq(book.capacity(), 10_000e18);
+        CuratorRegistry registry = new CuratorRegistry(address(escrow));
+        escrow.setRegistry(address(registry));
+        assertEq(book.capacity(), 10_000e18);
+        _activate();
+        vm.warp(1000 + 3600);
+        escrow.finalize();
+        assertTrue(book.capacity() > 10_000e18);
+        uint256 allowed = book.capacity();
+        vm.expectRevert(abi.encodeWithSelector(FollowerBook.CapacityExceeded.selector, 100_000e18, allowed));
+        book.deposit(100_000e18, 0);
     }
 
     function test_ServiceYieldIsSplitAndClaimableProRata() public {
