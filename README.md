@@ -101,8 +101,11 @@ pnpm demo
 pnpm test:e2e
 ```
 
-Open `http://127.0.0.1:3000`. Copy `.env.example` to `.env` to customize local
-ports or enable the keeper. The keeper is disabled by default; if enabled, its
+Open `http://127.0.0.1:3000`. Env files are kept beside the code that uses them:
+`contracts/.env.local.example`, `backend/.env.local.example` and
+`frontend/.env.local.example` show the local defaults. For testnet, use
+`contracts/.env.deploy.example`, `backend/.env.backend.example` and
+`frontend/.env.frontend.example`. The keeper is disabled by default; if enabled, its
 private key must match the manifest operator and must never use a `NEXT_PUBLIC_`
 variable. Browser tests additionally require Playwright's Chrome/Chromium setup:
 `pnpm test:browser`.
