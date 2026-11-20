@@ -1,6 +1,6 @@
-# DepthPact
+# Pillar
 
-DepthPact is a local Uniswap v4 prototype for buying a measurable liquidity
+Pillar is a local Uniswap v4 prototype for buying a measurable liquidity
 service. A treasury escrows a fixed budget; a manager supplies its own capital;
 the hook integrates the seconds in which both directional depth targets are met;
 and settlement pays only for the measured service.
@@ -21,8 +21,9 @@ guarantee fills, include gas/fees, or promise manager profitability.
   shortfall/failed-repair/successful-repair/settlement evidence.
 - A persistent event indexer, read-only API, restart-aware keeper, and responsive
   wallet-enabled dashboard with direct-chain fallback.
-- 102 Solidity tests, 118 independent reference vectors, an 8,192-call stateful
-  campaign, fifteen Node tests, gas snapshots, and browser reconciliation tests.
+- 107 Solidity tests (including versioned-policy validation), 118 independent
+  reference vectors, an 8,192-call stateful campaign, fifteen Node tests, gas
+  snapshots, and browser reconciliation tests.
 
 Implementation evidence is indexed in
 [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). See the
@@ -38,10 +39,16 @@ part of the implemented milestone claims above.
 
 ## Repository layout
 
-This is one root Foundry project: production contracts are in `src/`, Solidity
-tests in `test/`, scripts in `script/`, and pinned Solidity dependencies in
-`lib/`. The application lives in `backend/`, `frontend/`, and `packages/`. There
-is no nested `contracts/` project.
+The Foundry project lives in `contracts/`: production contracts in
+`contracts/src/`, Solidity tests in `contracts/test/`, Forge scripts in
+`contracts/script/`, and the tooling scripts in `contracts/scripts/`. Pinned
+Solidity dependencies stay in the repository-root `lib/` (the `contracts/`
+Foundry config points at `../lib`). The application lives in `backend/` and
+`frontend/`. Each is an independent pnpm project with its own `package.json`,
+`pnpm-lock.yaml`, and `node_modules`; there is no root-level Node install. Shared
+helpers and generated ABIs live in each app (`backend/shared`, `backend/abi`,
+`frontend/shared`, `frontend/abi`). Run Forge either from `contracts/` or with
+`forge --root contracts` from the root.
 
 ## Prerequisites
 
@@ -53,10 +60,11 @@ is no nested `contracts/` project.
 ## Validate everything
 
 ```sh
-pnpm install --frozen-lockfile
+pnpm --dir backend install --frozen-lockfile
+pnpm --dir frontend install --frozen-lockfile
 pnpm deps:bootstrap
-python3 scripts/depth-reference.py --check
-forge fmt --check
+python3 contracts/scripts/depth-reference.py --check
+pnpm contracts:fmt
 pnpm contracts:build
 pnpm contracts:test
 pnpm contracts:invariants
@@ -105,5 +113,5 @@ under-five-minute narrated video and provide any external submission/project IDs
 There are no claimed partner integrations or public deployments.
 
 The complete source specification and product decisions remain in
-[DEPTHPACT_README_PRD_TRD.md](DEPTHPACT_README_PRD_TRD.md). Dependency revisions
+[PILLAR_README_PRD_TRD.md](PILLAR_README_PRD_TRD.md). Dependency revisions
 and hashes are recorded in `dependencies.lock.json`.

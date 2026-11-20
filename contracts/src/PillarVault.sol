@@ -15,8 +15,10 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {PillarHook} from "./PillarHook.sol";
 import {MandateTerms, IServiceEscrowBinding} from "./interfaces/IPillar.sol";
+import {Policy} from "./libraries/Policy.sol";
 import {PositionRegistry} from "./libraries/PositionRegistry.sol";
 import {ServiceAccounting} from "./libraries/ServiceAccounting.sol";
 
@@ -61,14 +63,11 @@ contract PillarVault is IUnlockCallback {
         uint256 minIdle1;
     }
 
-    uint24 public constant MIN_WIDTH = 240;
-    uint24 public constant MAX_WIDTH = 12000;
-    uint24 public constant MAX_CENTER_SHIFT = 600;
-    uint24 public constant MAX_TICK_DRIFT = 60;
-    uint64 public constant COOLDOWN = 60;
-    uint64 public constant MAX_PLAN_LIFETIME = 60;
+    uint24 private constant BPS = 10_000;
+
+    Policy.Config private _policy;
     uint128 public immutable maxPositionLiquidity;
-    bytes32 public immutable policyHash;
+    bytes32 public policyHash;
     address public operator;
     uint256 public operationNonce;
     uint256 public lastRebalanceAt;
@@ -112,7 +111,13 @@ contract PillarVault is IUnlockCallback {
     event OperatorChanged(address indexed operator, uint256 nonce);
     event Rebalanced(uint256 indexed nonce, address indexed caller, int24 tick, uint256 idle0, uint256 idle1);
 
-    constructor(IPoolManager poolManager_, PillarHook hook_, address manager_, address bootstrapper_) {
+    constructor(
+        IPoolManager poolManager_,
+        PillarHook hook_,
+        address manager_,
+        address bootstrapper_,
+        Policy.Config memory policy_
+    ) {
         if (
             address(poolManager_).code.length == 0 || address(hook_).code.length == 0 || manager_ == address(0)
                 || bootstrapper_ == address(0) || address(hook_.poolManager()) != address(poolManager_)
@@ -125,20 +130,15 @@ contract PillarVault is IUnlockCallback {
         if (config.tickSpacing != 60) revert InvalidBinding();
         key = PoolKey(config.currency0, config.currency1, config.fee, config.tickSpacing, IHooks(address(hook_)));
         maxPositionLiquidity = Pool.tickSpacingToMaxLiquidityPerTick(config.tickSpacing);
-        policyHash = keccak256(
-            abi.encode(
-                keccak256("PILLAR_RECENTER_V1"),
-                config.tickSpacing,
-                uint8(3),
-                MIN_WIDTH,
-                MAX_WIDTH,
-                MAX_CENTER_SHIFT,
-                MAX_TICK_DRIFT,
-                COOLDOWN,
-                MAX_PLAN_LIFETIME,
-                maxPositionLiquidity
-            )
-        );
+        Policy.validate(policy_);
+        if (PoolId.unwrap(policy_.approvedPool) != PoolId.unwrap(key.toId())) revert InvalidBinding();
+        _policy = policy_;
+        policyHash = Policy.digest(policy_, maxPositionLiquidity, config.tickSpacing);
+    }
+
+    /// @notice Active rebalance policy, including its version and approved pool.
+    function activePolicy() external view returns (Policy.Config memory) {
+        return _policy;
     }
 
     modifier onlyManager() {
@@ -208,7 +208,7 @@ contract PillarVault is IUnlockCallback {
 
     function canRebalance() public view returns (RebalanceStatus status, uint256 nonce, uint256 nextAllowedAt) {
         nonce = operationNonce;
-        nextAllowedAt = lastRebalanceAt == 0 ? 0 : lastRebalanceAt + COOLDOWN;
+        nextAllowedAt = lastRebalanceAt == 0 ? 0 : lastRebalanceAt + _policy.cooldown;
         if (escrow == address(0)) return (RebalanceStatus.Unbound, nonce, nextAllowedAt);
         if (operationInProgress) return (RebalanceStatus.Busy, nonce, nextAllowedAt);
         if (poolManager.isUnlocked()) return (RebalanceStatus.CoreUnlocked, nonce, nextAllowedAt);
@@ -224,16 +224,17 @@ contract PillarVault is IUnlockCallback {
     }
 
     function rebalance(RebalancePlan calldata plan) external onlyManagerOrOperator idleOperation {
-        RebalanceStatus status = _serviceStatus(lastRebalanceAt == 0 ? 0 : lastRebalanceAt + COOLDOWN);
+        RebalanceStatus status = _serviceStatus(lastRebalanceAt == 0 ? 0 : lastRebalanceAt + _policy.cooldown);
         if (status != RebalanceStatus.Ready) revert RebalanceUnavailable(status);
         if (plan.nonce != operationNonce) revert InvalidNonce();
-        if (plan.deadline < block.timestamp || plan.deadline - block.timestamp > MAX_PLAN_LIFETIME) {
+        if (plan.deadline < block.timestamp || plan.deadline - block.timestamp > _policy.maxPlanLifetime) {
             revert InvalidDeadline();
         }
         (, int24 tick,,) = poolManager.getSlot0(key.toId());
         if (
             plan.expectedTick < TickMath.MIN_TICK || plan.expectedTick > TickMath.MAX_TICK
-                || plan.maxTickDrift > MAX_TICK_DRIFT || _abs(int256(tick) - plan.expectedTick) > plan.maxTickDrift
+                || plan.maxTickDrift > _policy.maxTickDrift
+                || _abs(int256(tick) - plan.expectedTick) > plan.maxTickDrift
         ) revert TickDrift();
         _validateTargets(plan.targets, tick);
         uint256 before0 = IERC20(Currency.unwrap(key.currency0)).balanceOf(address(this));
@@ -247,6 +248,9 @@ contract PillarVault is IUnlockCallback {
         ) {
             revert ContributionExceeded();
         }
+        // Policy ceiling on capital contributed in one rebalance, independent of
+        // the plan's own (potentially unlimited) maxAmount fields.
+        _checkFraction(before0, after0, before1, after1);
         if (after0 < plan.minIdle0 || after1 < plan.minIdle1) revert IdleBalanceTooLow();
         (,, bool qualified, bool measurementActive) = hook.getDepth();
         if (!qualified || !measurementActive) revert UnqualifiedRepair();
@@ -277,15 +281,15 @@ contract PillarVault is IUnlockCallback {
             int256 width = int256(target.upper) - target.lower;
             if (
                 target.lower < TickMath.MIN_TICK || target.upper > TickMath.MAX_TICK || target.lower % spacing != 0
-                    || target.upper % spacing != 0 || width < int256(uint256(MIN_WIDTH))
-                    || width > int256(uint256(MAX_WIDTH)) || target.liquidity == 0
+                    || target.upper % spacing != 0 || width < int256(uint256(_policy.minWidth))
+                    || width > int256(uint256(_policy.maxWidth)) || target.liquidity == 0
                     || target.liquidity > maxPositionLiquidity
             ) revert InvalidTargets();
             for (uint256 j; j < i; ++j) {
                 if (target.lower == targets[j].lower && target.upper == targets[j].upper) revert InvalidTargets();
             }
             int256 centerTwice = int256(target.lower) + target.upper;
-            if (_abs(centerTwice - previousCenterTwice) > uint256(MAX_CENTER_SHIFT) * 2) revert CenterShift();
+            if (_abs(centerTwice - previousCenterTwice) > uint256(_policy.maxCenterShift) * 2) revert CenterShift();
             if (i == 0) {
                 if (width % (2 * spacing) != 0) revert InvalidTargets();
                 int256 minCenter = int256(TickMath.minUsableTick(key.tickSpacing)) + width / 2;
@@ -295,6 +299,13 @@ contract PillarVault is IUnlockCallback {
                 if (centerTwice != aligned * 2) revert InvalidTargets();
             }
         }
+    }
+
+    function _checkFraction(uint256 before0, uint256 after0, uint256 before1, uint256 after1) internal view {
+        if (
+            (before0 > after0 && before0 - after0 > Math.mulDiv(before0, _policy.maxFractionMoved, BPS))
+                || (before1 > after1 && before1 - after1 > Math.mulDiv(before1, _policy.maxFractionMoved, BPS))
+        ) revert ContributionExceeded();
     }
 
     function _abs(int256 value) private pure returns (uint256) {

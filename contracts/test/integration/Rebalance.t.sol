@@ -3,6 +3,7 @@ pragma solidity 0.8.26;
 
 import {VaultFixture} from "../fixtures/VaultFixture.sol";
 import {PillarVault} from "../../src/PillarVault.sol";
+import {Policy} from "../../src/libraries/Policy.sol";
 import {PillarHook} from "../../src/PillarHook.sol";
 import {ServiceEscrow} from "../../src/ServiceEscrow.sol";
 import {ServiceAccounting} from "../../src/libraries/ServiceAccounting.sol";
@@ -15,7 +16,9 @@ import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 
 // Tests the same policy validator at global boundaries, where two-direction service may be impossible.
 contract PolicyHarness is PillarVault {
-    constructor(IPoolManager core, PillarHook hook_) PillarVault(core, hook_, msg.sender, msg.sender) {}
+    constructor(IPoolManager core, PillarHook hook_)
+        PillarVault(core, hook_, msg.sender, msg.sender, Policy.defaults(hook_))
+    {}
 
     function validate(Target[] calldata targets, int24 tick) external view {
         _validateTargets(targets, tick);
@@ -407,7 +410,7 @@ contract RebalanceTest is VaultFixture {
         (status,,) = vault.canRebalance();
         assertEq(uint256(status), uint256(PillarVault.RebalanceStatus.NotActive));
         _fails(_plan(0, 1e18), PillarVault.RebalanceUnavailable.selector);
-        PillarVault unbound = new PillarVault(core, hook, address(this), address(this));
+        PillarVault unbound = new PillarVault(core, hook, address(this), address(this), Policy.defaults(hook));
         (status,,) = unbound.canRebalance();
         assertEq(uint256(status), uint256(PillarVault.RebalanceStatus.Unbound));
         assertEq(unbound.policyHash(), vault.policyHash());

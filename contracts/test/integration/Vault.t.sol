@@ -16,6 +16,7 @@ import {PoolModifyLiquidityTest} from "@uniswap/v4-core/src/test/PoolModifyLiqui
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {PillarHook} from "../../src/PillarHook.sol";
 import {PillarVault} from "../../src/PillarVault.sol";
+import {Policy} from "../../src/libraries/Policy.sol";
 import {ServiceEscrow} from "../../src/ServiceEscrow.sol";
 import {PositionRegistry} from "../../src/libraries/PositionRegistry.sol";
 import {ServiceAccounting} from "../../src/libraries/ServiceAccounting.sol";
@@ -374,18 +375,19 @@ contract VaultTest is VaultFixture {
     }
 
     function test_InvalidBindingsAndSetupBounds() public {
+        Policy.Config memory defaultPolicy = Policy.defaults(hook);
         vm.expectRevert(PillarVault.InvalidBinding.selector);
-        new PillarVault(core, hook, address(0), address(this));
+        new PillarVault(core, hook, address(0), address(this), defaultPolicy);
         IPoolManager other = IPoolManager(address(new PoolManager(address(this))));
         vm.expectRevert(PillarVault.InvalidBinding.selector);
-        new PillarVault(other, hook, address(this), address(this));
+        new PillarVault(other, hook, address(this), address(this), defaultPolicy);
         PillarHook.Config memory unsupported = hook.getConfig();
         unsupported.tickSpacing = 10;
         vm.mockCall(address(hook), abi.encodeCall(hook.getConfig, ()), abi.encode(unsupported));
         vm.expectRevert(PillarVault.InvalidBinding.selector);
-        new PillarVault(core, hook, address(this), address(this));
+        new PillarVault(core, hook, address(this), address(this), defaultPolicy);
         vm.clearMockedCalls();
-        PillarVault unbound = new PillarVault(core, hook, address(this), address(this));
+        PillarVault unbound = new PillarVault(core, hook, address(this), address(this), defaultPolicy);
         vm.expectRevert(PillarVault.InvalidBinding.selector);
         unbound.deposit(1, 1);
         vm.expectRevert(PillarVault.InvalidBinding.selector);

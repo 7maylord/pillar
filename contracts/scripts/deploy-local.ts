@@ -36,12 +36,14 @@ for(let i=0;i<100000;i++){
 }
 if(hook===bootstrap)throw new Error('Could not mine hook permissions');
 const vaultArtifact=await artifact('PillarVault');const vaultSalt=keccak256(toHex('PILLAR_VAULT'));
-const vaultInit=encodeDeployData({abi:vaultArtifact.abi,bytecode:vaultArtifact.bytecode,args:[core,hook,manager.address,bootstrap]});
+const poolKey={currency0:token0,currency1:token1,fee:3000,tickSpacing:60,hooks:hook};
+const poolId=keccak256(concat([padHex(token0,{size:32}),padHex(token1,{size:32}),padHex(toHex(3000),{size:32}),padHex(toHex(60),{size:32}),padHex(hook,{size:32})]));
+const policy={minWidth:240,maxWidth:12000,maxCenterShift:600,maxTickDrift:60,cooldown:60,maxPlanLifetime:60,
+  maxFractionMoved:10000,approvedPool:poolId,version:1};
+const vaultInit=encodeDeployData({abi:vaultArtifact.abi,bytecode:vaultArtifact.bytecode,args:[core,hook,manager.address,bootstrap,policy]});
 const vault=getCreate2Address({from:bootstrap,salt:vaultSalt,bytecodeHash:keccak256(vaultInit)});
 const escrowArtifact=await artifact('ServiceEscrow');const escrowSalt=keccak256(toHex('PILLAR_ESCROW'));
 const now=Number((await publicClient.getBlock()).timestamp);
-const poolKey={currency0:token0,currency1:token1,fee:3000,tickSpacing:60,hooks:hook};
-const poolId=keccak256(concat([padHex(token0,{size:32}),padHex(token1,{size:32}),padHex(toHex(3000),{size:32}),padHex(toHex(60),{size:32}),padHex(hook,{size:32})]));
 const metricVersion=keccak256(toHex('POOL_RELATIVE_NET_INPUT_V1'));
 const terms={buyer:buyer.address,manager:manager.address,managerRecipient:manager.address,platformRecipient:platform.address,
   paymentToken,budget:12000n*10n**6n,durationSeconds:3600n,activationDeadline:BigInt(now+3600),target0NetInput:10n**15n,

@@ -17,6 +17,7 @@ import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 import {PillarHook} from "../../src/PillarHook.sol";
 import {PillarVault} from "../../src/PillarVault.sol";
+import {Policy} from "../../src/libraries/Policy.sol";
 import {ServiceEscrow} from "../../src/ServiceEscrow.sol";
 import {MandateTerms} from "../../src/interfaces/IPillar.sol";
 import {PositionRegistry} from "../../src/libraries/PositionRegistry.sol";
@@ -72,7 +73,7 @@ abstract contract VaultFixture is Test, IUnlockCallback {
             address(this), 0x2fc0, type(PillarHook).creationCode, abi.encode(core, address(this), config)
         );
         hook = new PillarHook{salt: salt}(core, address(this), config);
-        vault = new PillarVault(core, hook, address(this), address(this));
+        vault = new PillarVault(core, hook, address(this), address(this), Policy.defaults(hook));
         key = PoolKey(config.currency0, config.currency1, 3000, 60, IHooks(address(hook)));
         MandateTerms memory terms = MandateTerms(
             BUYER,
