@@ -1,5 +1,7 @@
 {
-  "name": "@pillar/backend", "private": true, "type": "module",
+  "name": "@pillar/backend",
+  "private": true,
+  "type": "module",
   "scripts": {
     "dev": "node --import tsx src/main.ts",
     "test": "node --import tsx --test test/*.test.ts shared/*.test.ts",
@@ -10,6 +12,19 @@
     "demo": "node --import tsx ../contracts/scripts/demo.ts",
     "test:e2e": "node --import tsx ../contracts/scripts/e2e.ts"
   },
-  "dependencies": {"viem":"2.57.16", "fastify":"5.12.8"},
-  "devDependencies": {"typescript":"7.0.2", "tsx":"4.23.15", "@types/node":"26.6.6"}
+  "dependencies": {
+    "viem": "2.57.16",
+    "fastify": "5.12.8"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "tsx": "4.23.15",
+    "@types/node": "26.6.6"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "packageManager": "pnpm@10.25.0"
 }
