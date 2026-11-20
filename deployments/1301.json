@@ -1,0 +1,139 @@
+{
+  "chainId": 1301,
+  "network": "Unichain Sepolia",
+  "mock": true,
+  "deploymentBlock": "68333528",
+  "deploymentBlockHash": "0x92e489764e6c73e6af410757afaa7be71eb482ba283c68b10c94ce5eed8cbd94",
+  "poolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
+  "poolId": "0x0e1611b4a170cdb89724800b4c99d37a06b20e9f335fb0c388e1dc0c9b2c41d8",
+  "poolKey": {
+    "currency0": "0x98dd29a426fa27ead409d999aef12db4e1e50610",
+    "currency1": "0xbc2e6dd5b287a2407c6abe49f5cb6418f0401e90",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0xB211B4d03f1F42b2B5d777187ffD700fCe2fafC0"
+  },
+  "hook": "0xB211B4d03f1F42b2B5d777187ffD700fCe2fafC0",
+  "vault": "0x2BDbc1755D2c381d3a49d119BE4401E896979424",
+  "escrow": "0x58672cB7c820D8c5F7FAF15fc4055fE9095FeDEB",
+  "deployer": "0xcd01c28af7c6d6d7bb41185f0cf03b733ec5c4f0",
+  "lens": "0x3add789c61a5301355ce9175c537be588a7bb456",
+  "swapRouter": "0x8037c287b57faf05c2b22075682974cc4581e9da",
+  "token0": {
+    "address": "0x98dd29a426fa27ead409d999aef12db4e1e50610",
+    "symbol": "USDC",
+    "decimals": 6
+  },
+  "token1": {
+    "address": "0xbc2e6dd5b287a2407c6abe49f5cb6418f0401e90",
+    "symbol": "WETH",
+    "decimals": 18
+  },
+  "paymentToken": {
+    "address": "0x98dd29a426fa27ead409d999aef12db4e1e50610",
+    "symbol": "USDC",
+    "decimals": 6
+  },
+  "buyer": "0xAD6433f3a49eb065e6470F231a3dc3Dee26F0f9d",
+  "manager": "0xAD6433f3a49eb065e6470F231a3dc3Dee26F0f9d",
+  "operator": "0xAD6433f3a49eb065e6470F231a3dc3Dee26F0f9d",
+  "platform": "0xAD6433f3a49eb065e6470F231a3dc3Dee26F0f9d",
+  "metricVersion": "0x3ab7817d4dc7b4af917ad8caf27167a4a22e050c65e84af22a7801657d4dbcb4",
+  "termsHash": "0xbe654edb9ebfc98ded8ab90e08e4e263b475c38c8b986112584cb43a5fbb5e11",
+  "policyHash": "0xa93c63a74ebfde3fa2ef8a23fd0aeb6a0ada1f4a0f560bd435dab5219aeae8c5",
+  "initialSqrtPriceX96": "79228162514264337593543950336",
+  "registry": "0x6de0f6cbc27e4f2773fe0a06476dd70dc9ab3942",
+  "followerBook": "0xe39109f800924000668e799d6cd524126998ec83",
+  "compiler": "0.8.26/cancun/optimizer-1-via-ir",
+  "sourceCommit": "7e114336dd6259baa86013c9b33e1716ac36d56a",
+  "dependencies": {
+    "schemaVersion": 1,
+    "dependencies": [
+      {
+        "name": "uniswap-hooks",
+        "repository": "OpenZeppelin/uniswap-hooks",
+        "revision": "bd5287c4a9f5c22c2393f7587a9b357662916115",
+        "path": "lib/uniswap-hooks",
+        "sourceDirectories": [
+          "src"
+        ],
+        "sourceSha256": "4c2fa40f1c2bc5fa9c1778896aad86820fb4d83f9d5683820949b076d3e25f9d"
+      },
+      {
+        "name": "v4-core",
+        "repository": "Uniswap/v4-core",
+        "revision": "d153b048868a60c2403a3ef5b2301bb247884d46",
+        "path": "lib/v4-core",
+        "sourceDirectories": [
+          "src",
+          "test/utils"
+        ],
+        "sourceSha256": "15c57684127e3a235d9264cdebc5164f3f76b34c8b4391c5011fc60e90fe6456"
+      },
+      {
+        "name": "v4-periphery",
+        "repository": "Uniswap/v4-periphery",
+        "revision": "7ebd04b161745b75ed0c24ba2df3bc7c25f65606",
+        "path": "lib/v4-periphery",
+        "sourceDirectories": [
+          "src"
+        ],
+        "sourceSha256": "04b7c6f213ab7be012ad17c6b9722c55c94dbc682ccb6d69cf799cfbb5cb304e"
+      },
+      {
+        "name": "openzeppelin-contracts",
+        "repository": "OpenZeppelin/openzeppelin-contracts",
+        "revision": "fcbae5394ae8ad52d8e580a3477db99814b9d565",
+        "path": "lib/openzeppelin-contracts",
+        "sourceDirectories": [
+          "contracts"
+        ],
+        "sourceSha256": "6de38264fcb9902759798bebb188db24b0b8c01af64f716fff7a2732e0d20e14"
+      },
+      {
+        "name": "forge-std",
+        "repository": "foundry-rs/forge-std",
+        "revision": "a6d71da563bbb8d6eef8fbec3a16c61c603d2764",
+        "path": "lib/forge-std",
+        "sourceDirectories": [
+          "src"
+        ],
+        "sourceSha256": "5449cd646862552e8907b635761086b2e9317f9ee5d03fe5e42ac271e66408e8"
+      }
+    ],
+    "transitiveDependencies": [
+      {
+        "name": "solmate",
+        "repository": "transmissions11/solmate",
+        "revision": "4b47a19038b798b4a33d9749d25e570443520647",
+        "path": "lib/v4-core/lib/solmate",
+        "sourceDirectories": [
+          "src"
+        ],
+        "sourceSha256": "b3b628fb77a3003b66a5a065c0517130bd7f6de4c86670e2a0743c3c0bd5c692"
+      }
+    ]
+  },
+  "transactions": [
+    "0xe779cc74a8f41b450dc80818f071fb06ac2f5b337dc27997c7ae2a91a522e520",
+    "0x3dad42f9cd0983630908dd7d6fa8142db43f292e1a77e6c33ab43af4e8f45ee2",
+    "0x42eefea2d51764b3efb22cb868f27a32574455fb32144b8dac366c1a49c71b2d",
+    "0x287fe6954eb7e8c9df75dcdf775686af4df60abaf1c68b275951529c4ab8d816",
+    "0x920a0d6ee17b0f1c1deb544363cff17a1bd58918695183e0b43ddc024f5ac7d1",
+    "0x20b033b7bae3c0ed315c6651b07cc496e3ac0a1be42f97184e1db9d2cd6d31d2",
+    "0x66a7634d001ccf7a49d991aa0faf617d26a2ae0224e2c0cec7577647d15b2a3c",
+    "0xdf7756d088fb2480afdd670bffe862fcc29f4c5629ac2b356cf6b8817fea67fb",
+    "0x7cedc301375fb39906ccbf2d1dc259f00195a88ca2065ba230181fd66ff87811",
+    "0x94e2c2991c7c326a345170f0db730dfeab81b822f45dbe4e7b0b3ae7980ecdae",
+    "0x480760cb63bd6bcae0b7824fa9c0453d64a93f2907c362130a67198880e445f4",
+    "0x5bccc066bb3d5b6d6963623e006ac15b35ccd17e2a33c6ee9602d596fc188933",
+    "0x7adc090cc7ddb9a504e6472ff1ce6bb81e2f6d947950486cf34358f1c3d86ed9",
+    "0x53f8a7fe95198542ad3ded237ea20424fc56acbf1af9ed86765af382b2dfe6e4",
+    "0x4f00adcbd87e5cc98221a639f79d82c0aca57690b1538af255a4ce5295314a03",
+    "0x08e65a4bb20b5552def5bf7bd26b6e09a03441cb71ac5f4c94273b9de43ececd",
+    "0x392d1ac68c84e623ee9a24daa73907350a5013b43e320f3273d9f493185da63e",
+    "0x64ff23f41e2dfbee4c67ea02e3228e086335770a8ecec38a4fa9f876e9181d21",
+    "0x0e711fb9e24bb0453f036068a903f3dc568bcc1378b63e8eaa4f8649c488937d",
+    "0x683ae391ede803f1cacc9dc851d3637d7fce810f9731fc71f1dcd7ad3cf54d59"
+  ]
+}

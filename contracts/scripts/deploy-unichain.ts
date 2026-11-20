@@ -30,7 +30,8 @@ const platform=(process.env.PLATFORM_ADDRESS??manager) as Address;
 const transactions:Hex[]=[];
 
 async function artifact(name:string):Promise<{abi:any;bytecode:Hex}>{
-  return JSON.parse(await readFile(resolve(CONTRACTS_DIR,'out',`${name}.sol`,`${name}.json`),'utf8'));
+  const a=JSON.parse(await readFile(resolve(CONTRACTS_DIR,'out',`${name}.sol`,`${name}.json`),'utf8'));
+  return {abi:a.abi,bytecode:a.bytecode.object};
 }
 async function receipt(hash:Hex){
   const r=await publicClient.waitForTransactionReceipt({hash});
@@ -56,11 +57,11 @@ async function call(address:Address,abi:any,functionName:string,args:readonly un
 // Testnet beta uses mock assets minted by this script unless real addresses are supplied.
 let token0=(process.env.TOKEN0??'0x0000000000000000000000000000000000000000') as Address;
 let token1=(process.env.TOKEN1??'0x0000000000000000000000000000000000000000') as Address;
-const tokenArtifact=await artifact('LocalToken');
+const tokenArtifact=await artifact('TestToken');
 let symbols:Record<string,string>,decimals:Record<string,number>;
 if(token0==='0x0000000000000000000000000000000000000000'||token1==='0x0000000000000000000000000000000000000000'){
-  const weth=await deploy('LocalToken',['WETH',18]);
-  const usdc=await deploy('LocalToken',['USDC',6]);
+  const weth=await deploy('TestToken',['WETH',18]);
+  const usdc=await deploy('TestToken',['USDC',6]);
   [token0,token1]=BigInt(weth)<BigInt(usdc)?[weth,usdc]:[usdc,weth];
   symbols={[weth]:'WETH',[usdc]:'USDC'};
   decimals={[weth]:18,[usdc]:6};
@@ -68,7 +69,8 @@ if(token0==='0x0000000000000000000000000000000000000000'||token1==='0x0000000000
   symbols={[token0]:process.env.SYMBOL0??'T0',[token1]:process.env.SYMBOL1??'T1'};
   decimals={[token0]:Number(process.env.DECIMALS0??18),[token1]:Number(process.env.DECIMALS1??6)};
 }
-const paymentToken=token1;
+// Budget is denominated in 6-decimal units; always bind the 6-decimal mock as payment.
+const paymentToken=decimals[token0]===6?token0:token1;
 const lens=await deploy('PillarLens');
 const swapRouter=await deploy('PoolSwapTest',[POOL_MANAGER]);
 const bootstrap=await deploy('PillarDeployer',[POOL_MANAGER,token0,token1,paymentToken]);

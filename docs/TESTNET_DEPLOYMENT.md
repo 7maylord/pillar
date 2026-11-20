@@ -1,0 +1,41 @@
+# Unichain Sepolia beta deployment
+
+Deployed 2026-11-20 from commit `pnpm deploy:unichain`. Manifest:
+`deployments/1301.json` (also copied to `frontend/public/deployment.json`).
+
+- Chain: Unichain Sepolia, chain ID 1301
+- v4 PoolManager: `0x00B036B58a818B1BC34d502D3fE730Db729e62AC`
+- Hook: `0xB211B4d03f1F42b2B5d777187ffD700fCe2fafC0`
+- Vault: `0x2BDbc1755D2c381d3a49d119BE4401E896979424`
+- Escrow: `0x58672cB7c820D8c5F7FAF15fc4055fE9095FeDEB`
+- Deployer: `0xcd01c28af7c6d6d7bb41185f0cf03b733ec5c4f0`
+- CuratorRegistry: `0x6de0f6cbc27e4f2773fe0a06476dd70dc9ab3942`
+- FollowerBook: `0xe39109f800924000668e799d6cd524126998ec83`
+- Lens: `0x3add789c61a5301355ce9175c537be588a7bb456`
+- Mock assets: `0x98dd29a426fa27ead409d999aef12db4e1e50610` (USDC, 6 decimals,
+  payment token) and `0xbc2e6dd5b287a2407c6abe49f5cb6418f0401e90` (WETH,
+  18 decimals). `TestToken.mint` is permissionless by design for beta testing.
+
+The mandate is **Funded, not activated**. Beta users can connect a wallet, switch
+to Unichain Sepolia, click Activate, observe the measured service clock, and
+finalize/claim after the 1-hour duration.
+
+## Running the integrated stack
+
+```
+cp contracts/.env.deploy.example contracts/.env.deploy   # set PRIVATE_KEY to redeploy
+cp backend/.env.backend.example backend/.env.backend
+cp frontend/.env.frontend.example frontend/.env.frontend
+docker compose up -d --build
+```
+
+Verified live: `/health` reports chain 1301 and an indexed head tracking the
+chain; `/mandates`, `/mandates/:escrow`, `/mandates/:escrow/followers` and
+`/curators` return chain data. Headless Chrome loads the dashboard with the
+BETA TESTNET banner, rendered mandate data and no JS errors.
+
+## Caveats
+
+Mock assets, no independent audit, no external price oracle, no asset allowlist.
+See [readiness](TESTNET_READINESS.md) and [security](SECURITY.md). This is a
+beta testnet environment, not a production deployment.

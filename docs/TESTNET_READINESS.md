@@ -1,6 +1,10 @@
 # Testnet beta readiness
 
-Date: 2026-11-20. Status: **testnet enablement implemented, deployment pending**.
+Date: 2026-11-20. Status: **deployed to Unichain Sepolia beta**.
+
+The full stack is deployed and the Dockerized backend/frontend are verified
+against it. See [the deployment record](TESTNET_DEPLOYMENT.md) for addresses and
+verification steps. Mock assets and the remaining caveats below still apply.
 
 Progress since this assessment: `PillarDeployer` no longer restricts chain ID;
 `contracts/scripts/deploy-unichain.ts` deploys the full stack to Unichain Sepolia
