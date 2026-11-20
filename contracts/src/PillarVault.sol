@@ -15,14 +15,17 @@ import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {PillarHook} from "./PillarHook.sol";
 import {MandateTerms, IServiceEscrowBinding} from "./interfaces/IPillar.sol";
 import {Policy} from "./libraries/Policy.sol";
 import {PositionRegistry} from "./libraries/PositionRegistry.sol";
 import {ServiceAccounting} from "./libraries/ServiceAccounting.sol";
 
-contract PillarVault is IUnlockCallback {
+contract PillarVault is IUnlockCallback, EIP712 {
     using SafeERC20 for IERC20;
     using TransientStateLibrary for IPoolManager;
     using StateLibrary for IPoolManager;
@@ -64,6 +67,10 @@ contract PillarVault is IUnlockCallback {
     }
 
     uint24 private constant BPS = 10_000;
+    bytes32 public constant REBALANCE_TYPEHASH = keccak256(
+        "RebalancePlan(uint256 nonce,uint64 deadline,int24 expectedTick,uint24 maxTickDrift,Target[] targets,uint256 maxAmount0,uint256 maxAmount1,uint256 minIdle0,uint256 minIdle1)Target(int24 lower,int24 upper,uint128 liquidity)"
+    );
+    bytes32 private constant TARGET_TYPEHASH = keccak256("Target(int24 lower,int24 upper,uint128 liquidity)");
 
     Policy.Config private _policy;
     uint128 public immutable maxPositionLiquidity;
@@ -117,7 +124,7 @@ contract PillarVault is IUnlockCallback {
         address manager_,
         address bootstrapper_,
         Policy.Config memory policy_
-    ) {
+    ) EIP712("PillarVault", Strings.toString(policy_.version)) {
         if (
             address(poolManager_).code.length == 0 || address(hook_).code.length == 0 || manager_ == address(0)
                 || bootstrapper_ == address(0) || address(hook_.poolManager()) != address(poolManager_)
@@ -223,7 +230,45 @@ contract PillarVault is IUnlockCallback {
         return RebalanceStatus.Ready;
     }
 
+    /// @notice EIP-712 digest a manager signs to authorize a rebalance.
+    function rebalancePlanDigest(RebalancePlan calldata plan) public view returns (bytes32) {
+        bytes32[] memory targetHashes = new bytes32[](plan.targets.length);
+        for (uint256 i; i < plan.targets.length; ++i) {
+            targetHashes[i] = keccak256(
+                abi.encode(TARGET_TYPEHASH, plan.targets[i].lower, plan.targets[i].upper, plan.targets[i].liquidity)
+            );
+        }
+        return _hashTypedDataV4(
+            keccak256(
+                abi.encode(
+                    REBALANCE_TYPEHASH,
+                    plan.nonce,
+                    plan.deadline,
+                    plan.expectedTick,
+                    plan.maxTickDrift,
+                    keccak256(abi.encodePacked(targetHashes)),
+                    plan.maxAmount0,
+                    plan.maxAmount1,
+                    plan.minIdle0,
+                    plan.minIdle1
+                )
+            )
+        );
+    }
+
+    /// @notice Permissionless delivery of a manager-signed rebalance intent.
+    function rebalanceWithSignature(RebalancePlan calldata plan, bytes calldata signature) external idleOperation {
+        if (!SignatureChecker.isValidSignatureNow(manager, rebalancePlanDigest(plan), signature)) {
+            revert Unauthorized();
+        }
+        _rebalance(plan);
+    }
+
     function rebalance(RebalancePlan calldata plan) external onlyManagerOrOperator idleOperation {
+        _rebalance(plan);
+    }
+
+    function _rebalance(RebalancePlan calldata plan) internal {
         RebalanceStatus status = _serviceStatus(lastRebalanceAt == 0 ? 0 : lastRebalanceAt + _policy.cooldown);
         if (status != RebalanceStatus.Ready) revert RebalanceUnavailable(status);
         if (plan.nonce != operationNonce) revert InvalidNonce();

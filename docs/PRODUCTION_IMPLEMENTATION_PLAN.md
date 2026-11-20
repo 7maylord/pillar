@@ -1,8 +1,9 @@
 # Pillar production implementation plan
 
 Date: 2026-11-20  
-Status: Approved for implementation. Phase 1 (versioned policy) is locally
-verified; see [implementation status](IMPLEMENTATION_STATUS.md). Supplements the
+Status: Approved for implementation. Phases 1 (versioned policy) and 2
+(manager-signed intents) are locally verified; see
+[implementation status](IMPLEMENTATION_STATUS.md). Supplements the
 [improvement roadmap](PILLAR_IMPROVEMENT_ROADMAP.md) and the
 [original specification](../PILLAR_README_PRD_TRD.md).
 

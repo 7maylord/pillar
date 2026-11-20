@@ -194,6 +194,23 @@ target bounds and the fraction ceiling: 107 tests pass. ABIs, deployment args
 and the manifest's policy hash were regenerated. No migration, signed-intent or
 registry behavior is implemented yet.
 
+## M11 — Manager-signed intents: locally verified
+
+Phase 2 of the [production implementation plan](PRODUCTION_IMPLEMENTATION_PLAN.md)
+is implemented locally. `PillarVault` inherits OpenZeppelin `EIP712`, exposes
+`rebalancePlanDigest` and `REBALANCE_TYPEHASH`, and accepts
+`rebalanceWithSignature(plan, signature)`. The domain binds the vault address,
+chain ID and active policy version; signature recovery supports EOAs and
+ERC-1271 via `SignatureChecker`. All existing plan checks run after
+authorization, nonce replay is still prevented by `operationNonce`, and the
+operator path remains available as a revocable fallback. The backend exposes
+`rebalanceIntentTypedData` for off-chain signing. Five new
+`test/unit/SignedIntent.t.sol` tests cover valid acceptance, wrong signer,
+tampered plans, policy-version binding and digest stability; two new Node tests
+verify the EIP-712 payload. 112 Solidity tests and 17 Node tests pass. Full
+service execution of a signed repair is not yet demonstrated end to end; only
+authorization is covered here.
+
 ## Implementation decisions
 
 - The current layout keeps the Foundry project under `contracts/` (`contracts/src/`, `contracts/test/`,
