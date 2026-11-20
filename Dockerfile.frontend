@@ -1,0 +1,24 @@
+FROM node:24-alpine AS builder
+WORKDIR /app
+RUN corepack enable
+COPY frontend/package.json frontend/pnpm-lock.yaml ./frontend/
+RUN cd frontend && pnpm install --frozen-lockfile
+COPY frontend ./frontend
+ARG NEXT_PUBLIC_CHAIN_ID=1301
+ARG NEXT_PUBLIC_RPC_HTTP_URL=https://unichain-sepolia-rpc.publicnode.com
+ARG NEXT_PUBLIC_READ_API_URL=http://localhost:3001
+ARG NEXT_PUBLIC_DEMO_MODE=false
+ENV NEXT_PUBLIC_CHAIN_ID=$NEXT_PUBLIC_CHAIN_ID
+ENV NEXT_PUBLIC_RPC_HTTP_URL=$NEXT_PUBLIC_RPC_HTTP_URL
+ENV NEXT_PUBLIC_READ_API_URL=$NEXT_PUBLIC_READ_API_URL
+ENV NEXT_PUBLIC_DEMO_MODE=$NEXT_PUBLIC_DEMO_MODE
+RUN cd frontend && pnpm build
+
+FROM node:24-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/frontend/.next/standalone/ ./
+COPY --from=builder /app/frontend/.next/static ./.next/static
+COPY --from=builder /app/frontend/public ./public
+EXPOSE 3000
+CMD ["node", "server.js"]

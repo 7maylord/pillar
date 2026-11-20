@@ -1,0 +1,12 @@
+FROM node:24-alpine
+WORKDIR /app
+RUN corepack enable
+COPY backend/package.json backend/pnpm-lock.yaml ./backend/
+RUN cd backend && pnpm install --frozen-lockfile
+COPY backend ./backend
+COPY deployments ./deployments
+RUN mkdir -p /app/data
+WORKDIR /app/backend
+ENV NODE_ENV=production
+EXPOSE 3001
+CMD ["node", "--import", "tsx", "src/main.ts"]

@@ -6,9 +6,10 @@ import type {Manifest} from '../shared/types.ts';
 export type Config={rpcUrl:string;manifestPath:string;manifest:Manifest;port:number;confirmations:number;dbPath:string;
   keeperEnabled:boolean;keeperPrivateKey?:Hex;pollMs:number;maxGasPrice?:bigint};
 export function loadConfig(env=process.env):Config{
-  const manifestPath=env.DEPLOYMENT_MANIFEST??'deployments/31337.json';
+  const chainId=Number(env.CHAIN_ID??31337);
+  const manifestPath=env.DEPLOYMENT_MANIFEST??`deployments/${chainId}.json`;
   const manifest=JSON.parse(readFileSync(isAbsolute(manifestPath)?manifestPath:fromRoot(manifestPath),'utf8')) as Manifest;
-  if(manifest.chainId!==31337||!manifest.mock)throw new Error('P0 backend accepts only the local mock deployment');
+  if(!Number.isSafeInteger(manifest.chainId)||manifest.chainId<1)throw new Error('Invalid manifest chain ID');
   for(const address of [manifest.hook,manifest.vault,manifest.escrow])getAddress(address);
   const keeperEnabled=env.KEEPER_ENABLED==='true';
   if(env.NEXT_PUBLIC_KEEPER_PRIVATE_KEY)throw new Error('Keeper key must never use NEXT_PUBLIC_');

@@ -12,6 +12,7 @@
     "abi:export": "pnpm --dir backend abi:export",
     "dev:chain": "anvil --host 127.0.0.1 --chain-id 31337 --gas-limit 30000000",
     "deploy:local": "pnpm --dir backend deploy:local",
+    "deploy:unichain": "node --import tsx contracts/scripts/deploy-unichain.ts",
     "dev:backend": "pnpm --dir backend dev",
     "dev:frontend": "pnpm --dir frontend dev",
     "demo": "pnpm --dir backend demo",

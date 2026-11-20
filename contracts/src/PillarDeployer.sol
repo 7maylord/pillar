@@ -24,8 +24,8 @@ contract PillarDeployer {
 
     constructor(IPoolManager core, address asset0, address asset1, address payment) {
         if (
-            block.chainid != 31337 || address(core).code.length == 0 || asset0 >= asset1 || asset0.code.length == 0
-                || asset1.code.length == 0 || (payment != asset0 && payment != asset1)
+            address(core).code.length == 0 || asset0 >= asset1 || asset0.code.length == 0 || asset1.code.length == 0
+                || (payment != asset0 && payment != asset1)
         ) revert InvalidBootstrap();
         owner = msg.sender;
         poolManager = core;

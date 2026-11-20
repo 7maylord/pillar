@@ -29,3 +29,4 @@ __pycache__/
 .medusa-venv/
 contracts/medusa-corpus/
 crytic-export/
+.env.testnet

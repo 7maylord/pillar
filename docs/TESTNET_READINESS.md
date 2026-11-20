@@ -1,6 +1,14 @@
 # Testnet beta readiness
 
-Date: 2026-11-20. Status: **not ready for testnet beta**.
+Date: 2026-11-20. Status: **testnet enablement implemented, deployment pending**.
+
+Progress since this assessment: `PillarDeployer` no longer restricts chain ID;
+`contracts/scripts/deploy-unichain.ts` deploys the full stack to Unichain Sepolia
+(chain 1301, v4 `PoolManager` `0x00B036B58a818B1BC34d502D3fE730Db729e62AC`)
+using mock test tokens and a funded `PRIVATE_KEY`; backend and frontend config
+are chain-aware; and `Dockerfile.backend`, `Dockerfile.frontend` and
+`docker-compose.yml` package the integrated stack. Actual deployment and Docker
+integration testing still require a funded key and a running Docker daemon.
 
 ## What works today
 

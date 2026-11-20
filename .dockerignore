@@ -1,0 +1,16 @@
+.git
+lib
+node_modules
+**/node_modules
+**/.next
+contracts/out
+contracts/cache
+contracts/out-medusa
+contracts/medusa-corpus
+crytic-export
+.pnpm-store
+.medusa-venv
+data
+test-results
+playwright-report
+*.pdf
