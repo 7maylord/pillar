@@ -1,0 +1,15 @@
+{
+  "name": "@pillar/backend", "private": true, "type": "module",
+  "scripts": {
+    "dev": "node --import tsx src/main.ts",
+    "test": "node --import tsx --test test/*.test.ts shared/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "abi:export": "node --import tsx ../contracts/scripts/export-abis.ts",
+    "deploy:local": "node --import tsx ../contracts/scripts/deploy-local.ts",
+    "verify:deployment": "node --import tsx ../contracts/scripts/verify-deployment.ts",
+    "demo": "node --import tsx ../contracts/scripts/demo.ts",
+    "test:e2e": "node --import tsx ../contracts/scripts/e2e.ts"
+  },
+  "dependencies": {"viem":"2.57.16", "fastify":"5.12.8"},
+  "devDependencies": {"typescript":"7.0.2", "tsx":"4.23.15", "@types/node":"26.6.6"}
+}

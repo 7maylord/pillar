@@ -270,6 +270,18 @@ system 0.3.10 panics) and runs the campaign. It is invoked locally with
 failures and 24 passing tests. Coverage reports are written under
 `contracts/medusa-corpus/` and ignored by git. This is local evidence only.
 
+## M16 — Backend ABI integration: verified
+
+The backend consumes only ABIs generated from the current Solidity build:
+`PillarHookAbi`, `PillarVaultAbi`, `ServiceEscrowAbi`, `PillarDeployerAbi`,
+`PillarLensAbi`, `CuratorRegistryAbi` and `FollowerBookAbi`.
+`pnpm abi:export` regenerates both app copies with no resulting diff. The chain
+reader now reads follower-book shares, idle balances, pending yield and capacity
+through `FollowerBookAbi` when the manifest includes a follower book, and the
+read API exposes them at `/mandates/:escrow/followers`. Adding a reader test
+brings the backend suite to 19 passing tests. Typecheck, tests and production
+build pass from the repository root.
+
 ## Implementation decisions
 
 - The current layout keeps the Foundry project under `contracts/` (`contracts/src/`, `contracts/test/`,

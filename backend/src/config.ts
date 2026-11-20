@@ -1,0 +1,20 @@
+import {readFileSync} from 'node:fs';
+import {getAddress,type Hex} from 'viem';
+import type {Manifest} from '../shared/types.ts';
+export type Config={rpcUrl:string;manifestPath:string;manifest:Manifest;port:number;confirmations:number;dbPath:string;
+  keeperEnabled:boolean;keeperPrivateKey?:Hex;pollMs:number;maxGasPrice?:bigint};
+export function loadConfig(env=process.env):Config{
+  const manifestPath=env.DEPLOYMENT_MANIFEST??'deployments/31337.json';
+  const manifest=JSON.parse(readFileSync(manifestPath,'utf8')) as Manifest;
+  if(manifest.chainId!==31337||!manifest.mock)throw new Error('P0 backend accepts only the local mock deployment');
+  for(const address of [manifest.hook,manifest.vault,manifest.escrow])getAddress(address);
+  const keeperEnabled=env.KEEPER_ENABLED==='true';
+  if(env.NEXT_PUBLIC_KEEPER_PRIVATE_KEY)throw new Error('Keeper key must never use NEXT_PUBLIC_');
+  const keeperPrivateKey=env.KEEPER_PRIVATE_KEY as Hex|undefined;
+  if(keeperEnabled&&!/^0x[0-9a-fA-F]{64}$/.test(keeperPrivateKey??''))throw new Error('KEEPER_PRIVATE_KEY is required when keeper is enabled');
+  const confirmations=Number(env.INDEXER_CONFIRMATIONS??0),pollMs=Number(env.KEEPER_POLL_MS??5000);
+  if(!Number.isSafeInteger(confirmations)||confirmations<0||!Number.isSafeInteger(pollMs)||pollMs<250)throw new Error('Invalid timing configuration');
+  return {rpcUrl:env.RPC_HTTP_URL??'http://127.0.0.1:8545',manifestPath,manifest,port:Number(env.PORT??3001),confirmations,
+    dbPath:env.INDEXER_DB_PATH??'./data/pillar.sqlite',keeperEnabled,keeperPrivateKey,pollMs,
+    maxGasPrice:env.KEEPER_MAX_GAS_PRICE_WEI?BigInt(env.KEEPER_MAX_GAS_PRICE_WEI):undefined};
+}

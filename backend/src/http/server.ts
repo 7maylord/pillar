@@ -12,6 +12,7 @@ export function buildServer(config:Config,reader:ChainReader,indexer:Indexer,kee
   app.get<{Params:{escrow:string}}>('/mandates/:escrow/management',async r=>{address(r.params.escrow);return clean(await evaluateRepair(reader));});
   app.get<{Params:{escrow:string}}>('/mandates/:escrow/timeline',async r=>{address(r.params.escrow);const events=indexer.timeline();return clean({chainId:config.manifest.chainId,indexedBlock:indexer.lastIndexed,qualificationIntervals:indexer.qualificationIntervals(),managementEvents:events.filter(e=>!['ServiceStateChanged','Checkpointed'].includes(e.eventName)),events,provisional:config.confirmations===0});});
   app.get<{Params:{escrow:string}}>('/mandates/:escrow/settlement',async r=>{address(r.params.escrow);const s=await reader.snapshot();return clean({chainId:s.chainId,sourceBlock:s.sourceBlock,settlement:s.settlement,claims:s.claims,provisional:!([3,4,5].includes(s.state))});});
+  app.get<{Params:{escrow:string}}>('/mandates/:escrow/followers',async r=>{address(r.params.escrow);const s=await reader.snapshot();return clean({chainId:s.chainId,sourceBlock:s.sourceBlock,follower:s.follower??null});});
   app.get('/curators',async()=>{
     const records=indexer.curatorRecords();const byManager=new Map<string,{manager:string;epochs:number;qualifiedSeconds:number;repairs:number;managerPayment:bigint;platformFee:bigint;lastEpoch:number}>();
     for(const r of records){const e=byManager.get(r.manager)??{manager:r.manager,epochs:0,qualifiedSeconds:0,repairs:0,managerPayment:0n,platformFee:0n,lastEpoch:0};
