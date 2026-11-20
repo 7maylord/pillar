@@ -140,4 +140,19 @@ contract SignedIntentTest is VaultFixture {
         assertEq(vault.rebalancePlanDigest(plan), vault.rebalancePlanDigest(plan));
         assertTrue(vault.REBALANCE_TYPEHASH() != bytes32(0));
     }
+
+    function test_MigrationInvalidatesPreviouslySignedIntent() public {
+        address manager = vm.addr(MANAGER_KEY);
+        SignedIntentHarness vault = _signedStack(manager);
+        PillarVault.RebalancePlan memory plan = _plan();
+        bytes memory signature = _sign(vault, plan, MANAGER_KEY);
+        Policy.Config memory next = vault.activePolicy();
+        next.version = 2;
+        vm.prank(manager);
+        vault.schedulePolicyUpdate(next, 3600);
+        vm.warp(block.timestamp + 3601);
+        vault.executePolicyUpdate();
+        vm.expectRevert(PillarVault.Unauthorized.selector);
+        vault.rebalanceWithSignature(plan, signature);
+    }
 }

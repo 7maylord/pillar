@@ -211,6 +211,21 @@ verify the EIP-712 payload. 112 Solidity tests and 17 Node tests pass. Full
 service execution of a signed repair is not yet demonstrated end to end; only
 authorization is covered here.
 
+## M12 — Strategy version migration: locally verified
+
+Phase 3 of the [production implementation plan](PRODUCTION_IMPLEMENTATION_PLAN.md)
+is implemented locally. `PillarVault` adds `schedulePolicyUpdate`,
+`optOutOfPolicyUpdate`, `cancelPolicyUpdate` and permissionless
+`executePolicyUpdate`. Updates require a version increment, a valid policy bound
+to the same pool, and a delay between one hour and thirty days. The manager can
+opt out during the pending window, which blocks activation. Activation atomically
+replaces the stored policy, recomputes `policyHash`, and invalidates previously
+signed rebalance intents because the EIP-712 version follows the active policy.
+Nine new `test/unit/Migration.t.sol` tests and one signed-intent migration test
+cover timelock, authorization, opt-out, cancellation, digest update and old
+signature rejection. 121 Solidity tests and 17 Node tests pass. Full migration
+between two live vault/hook stacks remains out of scope.
+
 ## Implementation decisions
 
 - The current layout keeps the Foundry project under `contracts/` (`contracts/src/`, `contracts/test/`,

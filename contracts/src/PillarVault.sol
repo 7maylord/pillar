@@ -16,6 +16,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {ModifyLiquidityParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
@@ -67,12 +68,19 @@ contract PillarVault is IUnlockCallback, EIP712 {
     }
 
     uint24 private constant BPS = 10_000;
+    uint64 private constant MIN_TIMELOCK = 1 hours;
+    uint64 private constant MAX_TIMELOCK = 30 days;
+    bytes32 private constant DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 public constant REBALANCE_TYPEHASH = keccak256(
         "RebalancePlan(uint256 nonce,uint64 deadline,int24 expectedTick,uint24 maxTickDrift,Target[] targets,uint256 maxAmount0,uint256 maxAmount1,uint256 minIdle0,uint256 minIdle1)Target(int24 lower,int24 upper,uint128 liquidity)"
     );
     bytes32 private constant TARGET_TYPEHASH = keccak256("Target(int24 lower,int24 upper,uint128 liquidity)");
 
     Policy.Config private _policy;
+    Policy.Config private _pendingPolicy;
+    uint64 public updateExecutableAt;
+    bool public migrationOptedOut;
     uint128 public immutable maxPositionLiquidity;
     bytes32 public policyHash;
     address public operator;
@@ -109,6 +117,12 @@ contract PillarVault is IUnlockCallback, EIP712 {
     error ContributionExceeded();
     error IdleBalanceTooLow();
     error UnqualifiedRepair();
+    error InvalidPolicyVersion();
+    error InvalidDelay();
+    error UpdatePending();
+    error NoUpdatePending();
+    error NoExecutableUpdate();
+    error UpdateOptedOut();
 
     event Bound(address indexed escrow);
     event Deposited(uint256 amount0, uint256 amount1);
@@ -117,6 +131,10 @@ contract PillarVault is IUnlockCallback, EIP712 {
     event FeesCollected(uint256 amount0, uint256 amount1);
     event OperatorChanged(address indexed operator, uint256 nonce);
     event Rebalanced(uint256 indexed nonce, address indexed caller, int24 tick, uint256 idle0, uint256 idle1);
+    event PolicyUpdateScheduled(uint32 indexed version, uint64 executableAt, bytes32 indexed policyHash);
+    event PolicyUpdateOptedOut(uint64 executableAt);
+    event PolicyUpdateCancelled();
+    event PolicyUpdated(bytes32 indexed oldHash, bytes32 indexed newHash, uint32 indexed version);
 
     constructor(
         IPoolManager poolManager_,
@@ -146,6 +164,96 @@ contract PillarVault is IUnlockCallback, EIP712 {
     /// @notice Active rebalance policy, including its version and approved pool.
     function activePolicy() external view returns (Policy.Config memory) {
         return _policy;
+    }
+
+    /// @notice Policy awaiting timelocked activation, if any.
+    function pendingPolicy() external view returns (Policy.Config memory) {
+        return _pendingPolicy;
+    }
+
+    /// @notice Schedule a versioned policy upgrade. The manager may opt out before execution.
+    function schedulePolicyUpdate(Policy.Config calldata next, uint64 delay) external onlyManager idleOperation {
+        Policy.validate(next);
+        if (next.version != _policy.version + 1) revert InvalidPolicyVersion();
+        if (PoolId.unwrap(next.approvedPool) != PoolId.unwrap(key.toId())) revert InvalidBinding();
+        if (delay < MIN_TIMELOCK || delay > MAX_TIMELOCK) revert InvalidDelay();
+        if (updateExecutableAt != 0) revert UpdatePending();
+        _pendingPolicy = next;
+        updateExecutableAt = uint64(block.timestamp) + delay;
+        migrationOptedOut = false;
+        emit PolicyUpdateScheduled(
+            next.version, updateExecutableAt, Policy.digest(next, maxPositionLiquidity, key.tickSpacing)
+        );
+    }
+
+    /// @notice Manager withdrawal right during a pending migration.
+    function optOutOfPolicyUpdate() external onlyManager {
+        if (updateExecutableAt == 0) revert NoUpdatePending();
+        migrationOptedOut = true;
+        emit PolicyUpdateOptedOut(updateExecutableAt);
+    }
+
+    function cancelPolicyUpdate() external onlyManager {
+        if (updateExecutableAt == 0) revert NoUpdatePending();
+        _clearPending();
+        emit PolicyUpdateCancelled();
+    }
+
+    /// @notice Permissionless activation after the timelock, unless the manager opted out.
+    function executePolicyUpdate() external {
+        if (updateExecutableAt == 0 || block.timestamp < updateExecutableAt) revert NoExecutableUpdate();
+        if (migrationOptedOut) revert UpdateOptedOut();
+        Policy.Config memory next = _pendingPolicy;
+        bytes32 oldHash = policyHash;
+        _policy = next;
+        policyHash = Policy.digest(next, maxPositionLiquidity, key.tickSpacing);
+        _clearPending();
+        emit PolicyUpdated(oldHash, policyHash, next.version);
+    }
+
+    function _clearPending() private {
+        delete _pendingPolicy;
+        updateExecutableAt = 0;
+        migrationOptedOut = false;
+    }
+
+    /// @dev The EIP-712 version follows the active policy, so migration invalidates old signatures.
+    function _hashTypedDataV4(bytes32 structHash) internal view override returns (bytes32) {
+        bytes32 domain = keccak256(
+            abi.encode(
+                DOMAIN_TYPEHASH,
+                keccak256("PillarVault"),
+                keccak256(bytes(Strings.toString(_policy.version))),
+                block.chainid,
+                address(this)
+            )
+        );
+        return MessageHashUtils.toTypedDataHash(domain, structHash);
+    }
+
+    function eip712Domain()
+        public
+        view
+        override
+        returns (
+            bytes1 fields,
+            string memory name,
+            string memory version,
+            uint256 chainId,
+            address verifyingContract,
+            bytes32 salt,
+            uint256[] memory extensions
+        )
+    {
+        return (
+            hex"0f",
+            "PillarVault",
+            Strings.toString(_policy.version),
+            block.chainid,
+            address(this),
+            bytes32(0),
+            new uint256[](0)
+        );
     }
 
     modifier onlyManager() {

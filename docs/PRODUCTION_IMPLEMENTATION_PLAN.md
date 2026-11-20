@@ -1,9 +1,9 @@
 # Pillar production implementation plan
 
 Date: 2026-11-20  
-Status: Approved for implementation. Phases 1 (versioned policy) and 2
-(manager-signed intents) are locally verified; see
-[implementation status](IMPLEMENTATION_STATUS.md). Supplements the
+Status: Approved for implementation. Phases 1 (versioned policy), 2
+(manager-signed intents) and 3 (strategy version migration) are locally
+verified; see [implementation status](IMPLEMENTATION_STATUS.md). Supplements the
 [improvement roadmap](PILLAR_IMPROVEMENT_ROADMAP.md) and the
 [original specification](../PILLAR_README_PRD_TRD.md).
 
@@ -233,7 +233,10 @@ mark-to-pool and is labelled as such. No external swap or oracle is introduced.
 
 1. ~~Exact `maxFractionMoved` denominator~~ **Resolved:** idle inventory before
    the rebalance, in basis points; default 10,000 (100%) reproduces prior behavior.
-2. Timelock and opt-out durations, and who may schedule a migration.
+2. ~~Timelock and opt-out durations, and who may schedule a migration~~
+   **Resolved for this version:** the manager schedules with a 1-hour minimum
+   and 30-day maximum delay; the opt-out window lasts until activation; update
+   execution is permissionless once the timelock elapses.
 3. Epoch boundary for the registry (service settlement, wall-clock, or both).
 4. Share token unit of account and decimal offset.
 5. Whether operator fallback remains enabled in production or is removed after
