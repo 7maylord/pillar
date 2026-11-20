@@ -16,13 +16,13 @@ contract StackHandler is VaultFixture {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
     uint256[8] public successes;
-    uint64 private previousSeconds;
-    uint64 private previousCheckpoint;
-    bytes32 private sealedData;
-    uint256 private total0;
-    uint256 private total1;
+    uint64 internal previousSeconds;
+    uint64 internal previousCheckpoint;
+    bytes32 internal sealedData;
+    uint256 internal total0;
+    uint256 internal total1;
 
-    function start() external {
+    function start() public {
         setUp();
         _activate();
         total0 = token0.totalSupply();

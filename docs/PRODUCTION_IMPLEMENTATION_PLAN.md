@@ -250,8 +250,10 @@ marketed as guaranteed fair-value exit during an active mandate.
   signature replay and domain separation review; share-inflation review; access
   control matrix.
 - Testing: fuzz and invariant suites extended for policy, signatures, migration
-  and shares; fork tests against real v4 core and periphery; deterministic demo
-  extended to every new flow.
+  and shares. Medusa fuzzing is configured and green (30-second four-worker local
+  campaign, ~10,000 calls, 24 tests, zero failures). Fork tests against real v4
+  core and periphery and a deterministic demo covering every new flow remain in
+  progress.
 - Operations: deployment runbook, role and key management, keeper/relayer
   monitoring, registry and settlement alerting, incident and pause procedures.
 - Upgrade policy: policy versions are the supported upgrade path; emergency
