@@ -257,6 +257,19 @@ qualified seconds from the `CuratorRegistry`. Consent-filtered rebalance
 contributions are specified but not implemented; follower assets are never
 committed to rebalances, so consent filtering has no effect in this version.
 
+## M15 — Medusa fuzzing: locally verified
+
+Phase 6 fuzzing is set up. `medusa.json` targets `MedusaHandler`, a self-contained
+harness under `contracts/src/medusa/` that reuses the real-core state machine and
+exposes `fuzz*` actions plus a `property_invariants` property covering clock
+bounds, sealed-state immutability, escrow solvency, position/registry agreement,
+token conservation and follower-book accounting. `contracts/scripts/medusa.sh`
+provisions a local `crytic-compile` venv (Medusa 1.3.1 requires >=0.4.2; the
+system 0.3.10 panics) and runs the campaign. It is invoked locally with
+`pnpm fuzz:medusa` and is not part of GitHub Actions. A 30-second four-worker run executed ~10,000 calls with zero
+failures and 24 passing tests. Coverage reports are written under
+`contracts/medusa-corpus/` and ignored by git. This is local evidence only.
+
 ## Implementation decisions
 
 - The current layout keeps the Foundry project under `contracts/` (`contracts/src/`, `contracts/test/`,

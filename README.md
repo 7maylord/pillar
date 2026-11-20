@@ -56,6 +56,8 @@ helpers and generated ABIs live in each app (`backend/shared`, `backend/abi`,
 - Foundry 1.5.1 with Solidity 0.8.26 / Cancun support
 - Node 24.15.0 and pnpm 10.25.0
 - Python 3 and Git
+- Medusa 1.3.1 for the `pnpm fuzz:medusa` campaign; the script provisions a
+  local `crytic-compile` venv automatically
 - Network access only for the first dependency install
 
 ## Validate everything
@@ -70,10 +72,14 @@ pnpm contracts:build
 pnpm contracts:test
 pnpm contracts:invariants
 pnpm contracts:gas
+pnpm fuzz:medusa
 pnpm test
 pnpm typecheck
 pnpm build
 ```
+
+`pnpm fuzz:medusa` is a local-only campaign and is not run by GitHub Actions; it
+requires Medusa and provisions its own `crytic-compile` venv.
 
 ## Run the local product
 

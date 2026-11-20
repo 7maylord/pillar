@@ -1,0 +1,36 @@
+name: Pillar CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.5.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: corepack enable
+      - run: pnpm --dir backend install --frozen-lockfile
+      - run: pnpm --dir frontend install --frozen-lockfile
+      - run: python3 -m unittest discover -s contracts/scripts -p 'test_*.py'
+      - run: bash contracts/scripts/bootstrap-deps.sh
+      - run: python3 contracts/scripts/depth-reference.py --check
+      - run: forge fmt --root contracts --check
+      - run: forge build --root contracts --sizes
+      - run: forge test --root contracts --offline --fuzz-seed 0xd3e7 -vv
+      - run: pnpm test
+      - run: pnpm typecheck
+      - run: pnpm build
