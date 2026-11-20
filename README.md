@@ -21,10 +21,10 @@ guarantee fills, include gas/fees, or promise manager profitability.
   shortfall/failed-repair/successful-repair/settlement evidence.
 - A persistent event indexer, read-only API, restart-aware keeper, and responsive
   wallet-enabled dashboard with direct-chain fallback.
-- 123 Solidity tests (including versioned-policy, EIP-712 intent, migration and
-  curator-record checks), 118 independent reference vectors, an 8,192-call
-  stateful campaign, eighteen Node tests, gas snapshots, and browser
-  reconciliation tests.
+- 131 Solidity tests (including versioned-policy, EIP-712 intent, migration,
+  curator-record and follower-share checks), 118 independent reference vectors,
+  an 8,192-call stateful campaign, eighteen Node tests, gas snapshots, and
+  browser reconciliation tests.
 
 Implementation evidence is indexed in
 [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). See the

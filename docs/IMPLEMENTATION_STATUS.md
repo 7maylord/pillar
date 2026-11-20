@@ -241,6 +241,20 @@ shows the leaderboard. Two new Solidity tests and one Node API test pass;
 after the escrow rather than atomically in `PillarDeployer`, and IL versus an
 external price is intentionally not recorded.
 
+## M14 — Follower shares: locally verified (partial twist)
+
+Phase 5 slice 1 and the service-yield part of slice 3 are implemented locally.
+`FollowerBook.sol` issues pro-rata shares with a virtual offset, holds its own
+two-token assets, and supports redemption after service settlement plus share
+transfers during a live service. `ServiceEscrow` can route up to 10% of the
+manager's measured service payment to a follower recipient;
+`FollowerBook.pullYield`/`claimYield` distribute it pro rata. Shares live in a
+sibling contract because inlining ERC-20 accounting exceeded EIP-170; the vault
+is kept deployable with `via_ir` and `optimizer_runs = 1` (22,977-byte runtime).
+Eight new Solidity tests pass; 131 Solidity tests and 18 Node tests pass overall.
+Consent-filtered rebalance contributions and registry-gated capacity are
+specified in the production plan but not implemented.
+
 ## Implementation decisions
 
 - The current layout keeps the Foundry project under `contracts/` (`contracts/src/`, `contracts/test/`,

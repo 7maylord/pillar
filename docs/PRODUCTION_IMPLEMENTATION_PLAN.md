@@ -198,13 +198,39 @@ version atomically; escrow terms and manifest verification follow the active
 version rather than a hardcoded value. Migration never moves arbitrary tokens
 or executes external calldata.
 
-### 4.5 Follower shares
+### 4.5 Follower shares (approved design)
 
-The manager book is unchanged: `FollowerVault` holds a pro-rata claim and
-accounts for deposits, repairs and fees through book state. Single-asset
-ERC-4626 wrappers are rejected because the book holds two tokens; a custom ERC-20
-share with virtual offsets is used instead. Redemption pricing uses `PillarLens`
-mark-to-pool and is labelled as such. No external swap or oracle is introduced.
+Chosen model: **native shares inside `PillarVault`**, not a separate wrapper.
+Followers deposit the two pool assets directly and receive ERC-20 shares with a
+virtual offset against first-depositor inflation. Their idle inventory is
+tracked separately from manager capital, cannot be consumed by rebalances
+without follower consent, and cannot be withdrawn by the manager.
+
+The twist, agreed 2026-11-20:
+
+1. **Consent-filtered following** — each follower signs EIP-712 limits (max tick
+   shift, max fraction moved, approved pool) with the policy/signature machinery.
+   A rebalance only commits a follower's idle inventory when the signed intent
+   covers it; non-consenting followers keep their old range.
+2. **Service-yield shares** — follower earnings come from the escrow's measured
+   qualified seconds, distributed pro rata, with no AUM-based management fee.
+   The manager's income remains service compensation, not a cut of idle capital.
+3. **Reputation-gated capacity** — `CuratorRegistry` qualified seconds and
+   repair success determine the maximum follower AUM a manager may accept.
+
+Implementation slices: (1) share accounting and redemption; (2) consent-filtered
+rebalance contributions; (3) yield distribution and registry-gated capacity.
+
+EIP-170 forced a structural change: adding ERC-20 share accounting to
+`PillarVault` pushed runtime bytecode to 34,688 bytes (limit 24,576). The
+`via_ir` pipeline with `optimizer_runs = 1` keeps the vault at 22,977 bytes, and
+shares live in a small sibling `FollowerBook` that holds its own assets. It is
+not a manager wrapper and cannot impair vault capital, but it is not literally
+inside the vault. Slices 1 and 3 of the twist (share accounting and service
+yield) are implemented locally; slice 2 (consent filtering) and reputation-gated
+capacity remain designed but not implemented. During a live service, exit is via
+transferable shares; unconditional redemption follows settlement. This is not
+marketed as guaranteed fair-value exit during an active mandate.
 
 ## 5. Cross-cutting work
 

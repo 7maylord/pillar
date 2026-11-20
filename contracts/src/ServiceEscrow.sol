@@ -31,6 +31,8 @@ contract ServiceEscrow is ReentrancyGuard {
     mapping(address beneficiary => uint256 amount) public claimable;
     ServiceAccounting.Settlement private finalSettlement;
     CuratorRegistry public registry;
+    address public followerRecipient;
+    uint16 public followerBps;
 
     error InvalidTerms();
     error InvalidBinding();
@@ -42,6 +44,7 @@ contract ServiceEscrow is ReentrancyGuard {
     error UnsupportedTransfer();
     error Insolvent();
     error RegistryAlreadySet();
+    error InvalidFollowerSplit();
 
     event Funded(address indexed buyer, address indexed paymentToken, uint256 budget);
     event Activated(uint64 startTime, uint64 endTime, bytes32 metricVersion);
@@ -74,6 +77,14 @@ contract ServiceEscrow is ReentrancyGuard {
 
     function getTerms() external view returns (MandateTerms memory) {
         return terms;
+    }
+
+    /// @notice Route part of the manager's service payment to follower shares.
+    function setFollowerRecipient(address recipient, uint16 bps) external {
+        if (msg.sender != terms.manager) revert Unauthorized();
+        if (recipient == address(0) || bps > 1000) revert InvalidFollowerSplit();
+        followerRecipient = recipient;
+        followerBps = bps;
     }
 
     /// @notice One-time binding of the manager's on-chain performance registry.
@@ -159,7 +170,9 @@ contract ServiceEscrow is ReentrancyGuard {
         state = reason;
         finalSettlement = result;
         totalFinalized = funded ? terms.budget : 0;
-        claimable[terms.managerRecipient] += result.managerPayment;
+        uint256 followerPayment = result.managerPayment * followerBps / 10_000;
+        claimable[followerRecipient] += followerPayment;
+        claimable[terms.managerRecipient] += result.managerPayment - followerPayment;
         claimable[terms.platformRecipient] += result.platformFee;
         claimable[terms.buyer] += result.buyerRefund;
         emit Finalized(
