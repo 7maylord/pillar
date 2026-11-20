@@ -226,6 +226,21 @@ cover timelock, authorization, opt-out, cancellation, digest update and old
 signature rejection. 121 Solidity tests and 17 Node tests pass. Full migration
 between two live vault/hook stacks remains out of scope.
 
+## M13 — On-chain curator record: locally verified
+
+Phase 4 of the [production implementation plan](PRODUCTION_IMPLEMENTATION_PLAN.md)
+is implemented locally. `CuratorRegistry.sol` stores append-only per-manager
+records written only by the bound escrow at settlement. `ServiceEscrow` gains a
+one-time manager-bound `setRegistry` and records qualified seconds, mandated
+duration, cumulative successful repairs, manager/platform payments, gross
+earnings, settlement reason and active policy version. `PillarVault` exposes
+`rebalanceCount` and `policyVersion`. The indexer persists `Recorded` events,
+the read API exposes `/curators` with per-manager aggregates, and the dashboard
+shows the leaderboard. Two new Solidity tests and one Node API test pass;
+123 Solidity tests and 18 Node tests pass overall. Registry deployment is bound
+after the escrow rather than atomically in `PillarDeployer`, and IL versus an
+external price is intentionally not recorded.
+
 ## Implementation decisions
 
 - The current layout keeps the Foundry project under `contracts/` (`contracts/src/`, `contracts/test/`,

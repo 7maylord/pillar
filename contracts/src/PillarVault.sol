@@ -86,6 +86,7 @@ contract PillarVault is IUnlockCallback, EIP712 {
     address public operator;
     uint256 public operationNonce;
     uint256 public lastRebalanceAt;
+    uint64 public rebalanceCount;
 
     IPoolManager public immutable poolManager;
     PillarHook public immutable hook;
@@ -164,6 +165,11 @@ contract PillarVault is IUnlockCallback, EIP712 {
     /// @notice Active rebalance policy, including its version and approved pool.
     function activePolicy() external view returns (Policy.Config memory) {
         return _policy;
+    }
+
+    /// @notice Version of the active policy, used in signed-intent domains and records.
+    function policyVersion() external view returns (uint32) {
+        return _policy.version;
     }
 
     /// @notice Policy awaiting timelocked activation, if any.
@@ -408,6 +414,7 @@ contract PillarVault is IUnlockCallback, EIP712 {
         (,, bool qualified, bool measurementActive) = hook.getDepth();
         if (!qualified || !measurementActive) revert UnqualifiedRepair();
         uint256 completedNonce = operationNonce++;
+        ++rebalanceCount;
         lastRebalanceAt = block.timestamp;
         emit Rebalanced(completedNonce, msg.sender, tick, after0, after1);
     }

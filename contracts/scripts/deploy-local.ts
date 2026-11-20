@@ -54,6 +54,9 @@ const deployerArtifact=await artifact('PillarDeployer');
 const w=wallet(0);const {request}=await publicClient.simulateContract({account:w.account,address:bootstrap,abi:deployerArtifact.abi,
   functionName:'deploy',args:[[hookInit,vaultInit,escrowInit],[hookSalt,vaultSalt,escrowSalt],poolKey,price]});
 const stackHash=await w.writeContract(request);transactions.push(stackHash);const stackReceipt=await receipt(stackHash);
+const registry=await deploy('CuratorRegistry',[escrow]);
+const {request:bindRegistry}=await publicClient.simulateContract({account:w.account,address:escrow,abi:escrowArtifact.abi,functionName:'setRegistry',args:[registry]});
+const bindHash=await w.writeContract(bindRegistry);transactions.push(bindHash);await receipt(bindHash);
 const tokenArtifact=await artifact('LocalToken'),vaultAbi=vaultArtifact.abi,escrowAbi=escrowArtifact.abi;
 for(const [to,amount,token] of [[manager.address,10n**30n,token0],[manager.address,10n**30n,token1],[buyer.address,12000n*10n**6n,paymentToken]] as const){
   const {request:r}=await publicClient.simulateContract({account:w.account,address:token,abi:tokenArtifact.abi,functionName:'mint',args:[to,amount]});
@@ -76,6 +79,6 @@ const manifest:Manifest={chainId:31337,network:'Anvil',mock:true,deploymentBlock
   poolManager:core,poolId,poolKey,hook,vault,escrow,deployer:bootstrap,lens,swapRouter,
   token0:{address:token0,symbol:symbols.get(token0)!,decimals:decimals.get(token0)!},token1:{address:token1,symbol:symbols.get(token1)!,decimals:decimals.get(token1)!},
   paymentToken:{address:paymentToken,symbol:'USDC',decimals:6},buyer:buyer.address,manager:manager.address,operator:operator.address,platform:platform.address,
-  metricVersion,termsHash,policyHash,initialSqrtPriceX96:price.toString(),compiler:'0.8.26/cancun/optimizer-200',sourceCommit,
+  metricVersion,termsHash,policyHash,initialSqrtPriceX96:price.toString(),registry,compiler:'0.8.26/cancun/optimizer-200',sourceCommit,
   dependencies:JSON.parse(await readFile(resolve(REPO_ROOT,'dependencies.lock.json'),'utf8')),transactions};
 await saveManifest(manifest);console.log(`Pillar local stack: ${escrow}`);

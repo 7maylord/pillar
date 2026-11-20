@@ -2,8 +2,9 @@
 
 Date: 2026-11-20  
 Status: Approved for implementation. Phases 1 (versioned policy), 2
-(manager-signed intents) and 3 (strategy version migration) are locally
-verified; see [implementation status](IMPLEMENTATION_STATUS.md). Supplements the
+(manager-signed intents), 3 (strategy version migration) and 4 (on-chain curator
+record) are locally verified; see [implementation status](IMPLEMENTATION_STATUS.md).
+Supplements the
 [improvement roadmap](PILLAR_IMPROVEMENT_ROADMAP.md) and the
 [original specification](../PILLAR_README_PRD_TRD.md).
 

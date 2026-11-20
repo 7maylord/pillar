@@ -43,4 +43,6 @@ interface IPillarVaultState {
     function manager() external view returns (address);
     function poolManager() external view returns (address);
     function operationInProgress() external view returns (bool);
+    function rebalanceCount() external view returns (uint64);
+    function policyVersion() external view returns (uint32);
 }

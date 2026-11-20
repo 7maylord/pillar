@@ -4,6 +4,7 @@ pragma solidity 0.8.26;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {CuratorRegistry} from "./CuratorRegistry.sol";
 import {MandateTerms, IPillarHook, IPillarVaultState} from "./interfaces/IPillar.sol";
 import {ServiceAccounting} from "./libraries/ServiceAccounting.sol";
 
@@ -29,6 +30,7 @@ contract ServiceEscrow is ReentrancyGuard {
     uint256 public totalClaimed;
     mapping(address beneficiary => uint256 amount) public claimable;
     ServiceAccounting.Settlement private finalSettlement;
+    CuratorRegistry public registry;
 
     error InvalidTerms();
     error InvalidBinding();
@@ -39,6 +41,7 @@ contract ServiceEscrow is ReentrancyGuard {
     error AlreadyExpired();
     error UnsupportedTransfer();
     error Insolvent();
+    error RegistryAlreadySet();
 
     event Funded(address indexed buyer, address indexed paymentToken, uint256 budget);
     event Activated(uint64 startTime, uint64 endTime, bytes32 metricVersion);
@@ -71,6 +74,13 @@ contract ServiceEscrow is ReentrancyGuard {
 
     function getTerms() external view returns (MandateTerms memory) {
         return terms;
+    }
+
+    /// @notice One-time binding of the manager's on-chain performance registry.
+    function setRegistry(address registry_) external {
+        if (msg.sender != terms.manager) revert Unauthorized();
+        if (registry_ == address(0) || address(registry) != address(0)) revert RegistryAlreadySet();
+        registry = CuratorRegistry(registry_);
     }
 
     function isTerminal() public view returns (bool) {
@@ -155,6 +165,21 @@ contract ServiceEscrow is ReentrancyGuard {
         emit Finalized(
             reason, qualified, result.grossEarned, result.platformFee, result.managerPayment, result.buyerRefund
         );
+        if (address(registry) != address(0)) {
+            registry.record(
+                CuratorRegistry.Input({
+                    manager: terms.manager,
+                    policyVersion: IPillarVaultState(vault).policyVersion(),
+                    qualifiedSeconds: qualified,
+                    mandatedSeconds: terms.durationSeconds,
+                    repairs: IPillarVaultState(vault).rebalanceCount(),
+                    managerPayment: result.managerPayment,
+                    platformFee: result.platformFee,
+                    grossEarned: result.grossEarned,
+                    reason: uint8(reason)
+                })
+            );
+        }
     }
 
     function previewSettlement() external view returns (ServiceAccounting.Settlement memory result, bool provisional) {
