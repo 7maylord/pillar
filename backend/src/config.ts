@@ -1,11 +1,13 @@
 import {readFileSync} from 'node:fs';
+import {isAbsolute} from 'node:path';
 import {getAddress,type Hex} from 'viem';
+import {fromRoot} from './paths.ts';
 import type {Manifest} from '../shared/types.ts';
 export type Config={rpcUrl:string;manifestPath:string;manifest:Manifest;port:number;confirmations:number;dbPath:string;
   keeperEnabled:boolean;keeperPrivateKey?:Hex;pollMs:number;maxGasPrice?:bigint};
 export function loadConfig(env=process.env):Config{
   const manifestPath=env.DEPLOYMENT_MANIFEST??'deployments/31337.json';
-  const manifest=JSON.parse(readFileSync(manifestPath,'utf8')) as Manifest;
+  const manifest=JSON.parse(readFileSync(isAbsolute(manifestPath)?manifestPath:fromRoot(manifestPath),'utf8')) as Manifest;
   if(manifest.chainId!==31337||!manifest.mock)throw new Error('P0 backend accepts only the local mock deployment');
   for(const address of [manifest.hook,manifest.vault,manifest.escrow])getAddress(address);
   const keeperEnabled=env.KEEPER_ENABLED==='true';
@@ -15,6 +17,6 @@ export function loadConfig(env=process.env):Config{
   const confirmations=Number(env.INDEXER_CONFIRMATIONS??0),pollMs=Number(env.KEEPER_POLL_MS??5000);
   if(!Number.isSafeInteger(confirmations)||confirmations<0||!Number.isSafeInteger(pollMs)||pollMs<250)throw new Error('Invalid timing configuration');
   return {rpcUrl:env.RPC_HTTP_URL??'http://127.0.0.1:8545',manifestPath,manifest,port:Number(env.PORT??3001),confirmations,
-    dbPath:env.INDEXER_DB_PATH??'./data/pillar.sqlite',keeperEnabled,keeperPrivateKey,pollMs,
+    dbPath:env.INDEXER_DB_PATH??fromRoot('data/pillar.sqlite'),keeperEnabled,keeperPrivateKey,pollMs,
     maxGasPrice:env.KEEPER_MAX_GAS_PRICE_WEI?BigInt(env.KEEPER_MAX_GAS_PRICE_WEI):undefined};
 }
