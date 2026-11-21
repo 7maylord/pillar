@@ -24,6 +24,7 @@ node_modules/
 /deployments/31337.json
 /deployments/demo-evidence.json
 /frontend/public/deployment.json
+/frontend/docs/
 
 # Python cache
 __pycache__/
