@@ -10,7 +10,19 @@ hook/vault/escrow/registry/follower-book stacks via CREATE2, each with an
 off-chain mined hook address carrying the `0x2fc0` permission flags. The factory
 verifies the mined address, the bootstrapper bindings and the pool binding
 on-chain before initializing the pool and wiring the registry/follower split.
-`mandateCount()` is currently 0 — no mandate has been created through it yet.
+Mandate #1 was created through the factory and is indexed by the API:
+
+- Hook `0x6e6b9d43751d8c80cbfad4f06e2d03fea7022fc0` (ends in `2fc0` = correct permission flags)
+- Vault `0x286d06e9aa986fd09794c6ec431d3a8c1b65db0b`
+- Escrow `0x0ab1b3b76ba6d3a4c9f568050e99c62ffd3e21c6`
+- Registry `0x5a7febecbae48315a76200d7df705321dc8e58f3`
+- FollowerBook `0xdef640d3773ddb175d2e3e6b2148e888244ac85c`
+
+The full flow is wired: `POST /factory/build` mines the hook salt off-chain and
+returns calldata; `pnpm create:mandate` submits it; `GET /factory` discovers all
+mandates from indexed `MandateCreated` events; the dashboard shows the list and
+a "Create mandate" form. Verified in a headless browser: the create button and
+Mandate #1 both render with no JS errors.
 
 Deployed 2026-11-20 from commit `pnpm deploy:unichain`. Manifest:
 `deployments/1301.json` (also copied to `frontend/public/deployment.json`).

@@ -1,10 +1,10 @@
 import {readFileSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
-import {getAddress,type Hex} from 'viem';
+import {getAddress,type Address,type Hex} from 'viem';
 import {fromRoot} from './paths.ts';
 import type {Manifest} from '../shared/types.ts';
 export type Config={rpcUrl:string;manifestPath:string;manifest:Manifest;port:number;confirmations:number;dbPath:string;
-  startBlock?:bigint;keeperEnabled:boolean;keeperPrivateKey?:Hex;pollMs:number;maxGasPrice?:bigint};
+  startBlock?:bigint;factory?:Address;keeperEnabled:boolean;keeperPrivateKey?:Hex;pollMs:number;maxGasPrice?:bigint};
 export function loadConfig(env=process.env):Config{
   const chainId=Number(env.CHAIN_ID??31337);
   const manifestPath=env.DEPLOYMENT_MANIFEST??`deployments/${chainId}.json`;
@@ -20,6 +20,7 @@ export function loadConfig(env=process.env):Config{
   return {rpcUrl:env.RPC_HTTP_URL??'http://127.0.0.1:8545',manifestPath,manifest,port:Number(env.PORT??3001),confirmations,
     dbPath:env.INDEXER_DB_PATH??fromRoot('data/pillar.sqlite'),
     startBlock:env.INDEXER_START_BLOCK?BigInt(env.INDEXER_START_BLOCK):undefined,
+    factory:(env.FACTORY_ADDRESS??(manifest as any).factory) as Address|undefined,
     keeperEnabled,keeperPrivateKey,pollMs,
     maxGasPrice:env.KEEPER_MAX_GAS_PRICE_WEI?BigInt(env.KEEPER_MAX_GAS_PRICE_WEI):undefined};
 }
