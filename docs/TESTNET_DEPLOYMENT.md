@@ -1,5 +1,17 @@
 # Unichain Sepolia beta deployment
 
+## Long-lived factory (new)
+
+`PillarFactory` is deployed once at
+`0x76b6a700a01949692de2ae48c4316a059959d699` (record in
+`deployments/factory-1301.json`). It is chain-agnostic: `PoolManager` and mandate
+terms are passed per `createMandate` call. One deployment can create unlimited
+hook/vault/escrow/registry/follower-book stacks via CREATE2, each with an
+off-chain mined hook address carrying the `0x2fc0` permission flags. The factory
+verifies the mined address, the bootstrapper bindings and the pool binding
+on-chain before initializing the pool and wiring the registry/follower split.
+`mandateCount()` is currently 0 — no mandate has been created through it yet.
+
 Deployed 2026-11-20 from commit `pnpm deploy:unichain`. Manifest:
 `deployments/1301.json` (also copied to `frontend/public/deployment.json`).
 

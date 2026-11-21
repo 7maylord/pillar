@@ -86,7 +86,7 @@ contract AccountingTest is Test, IUnlockCallback {
             hook.metricVersion(),
             key.toId()
         );
-        escrow = new ServiceEscrow(terms, address(hook), address(vault));
+        escrow = new ServiceEscrow(terms, address(hook), address(vault), address(this));
         hook.bind(address(vault), address(escrow));
         vault.bindEscrow(address(escrow));
         manager.initialize(key, PRICE);
@@ -287,7 +287,7 @@ contract AccountingTest is Test, IUnlockCallback {
     }
 
     function test_T17_UnboundEscrowCannotAcceptFunds() public {
-        ServiceEscrow unbound = new ServiceEscrow(terms, address(hook), address(vault));
+        ServiceEscrow unbound = new ServiceEscrow(terms, address(hook), address(vault), address(this));
         vm.prank(buyer);
         payment.approve(address(unbound), BUDGET);
         vm.prank(buyer);
@@ -492,7 +492,7 @@ contract AccountingTest is Test, IUnlockCallback {
             if (i == 3) ++bad.maxPriceMoveBps;
             if (i == 4) bad.poolId = key.toId();
             if (i == 5) bad.manager = buyer;
-            ServiceEscrow badEscrow = new ServiceEscrow(bad, address(candidate), address(capital));
+            ServiceEscrow badEscrow = new ServiceEscrow(bad, address(candidate), address(capital), address(this));
             vm.expectRevert(PillarHook.InvalidBinding.selector);
             candidate.bind(address(capital), address(badEscrow));
             assertEq(candidate.vault(), address(0));
@@ -506,7 +506,7 @@ contract AccountingTest is Test, IUnlockCallback {
         candidateKey.hooks = IHooks(address(candidate));
         MandateTerms memory candidateTerms = escrow.getTerms();
         candidateTerms.poolId = candidate.poolId();
-        ServiceEscrow service = new ServiceEscrow(candidateTerms, address(candidate), address(capital));
+        ServiceEscrow service = new ServiceEscrow(candidateTerms, address(candidate), address(capital), address(this));
         _expectInitializationError(candidate, PillarHook.InvalidBinding.selector);
         manager.initialize(candidateKey, PRICE);
         candidate.bind(address(capital), address(service));

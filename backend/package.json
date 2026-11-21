@@ -9,6 +9,7 @@
     "abi:export": "node --import tsx ../contracts/scripts/export-abis.ts",
     "deploy:local": "node --import tsx ../contracts/scripts/deploy-local.ts",
     "deploy:unichain": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/deploy-unichain.ts",
+    "deploy:factory": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/deploy-factory.ts",
     "verify:deployment": "node --import tsx ../contracts/scripts/verify-deployment.ts",
     "demo": "node --import tsx ../contracts/scripts/demo.ts",
     "test:e2e": "node --import tsx ../contracts/scripts/e2e.ts"

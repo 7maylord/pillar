@@ -91,7 +91,7 @@ abstract contract VaultFixture is Test, IUnlockCallback {
             hook.metricVersion(),
             key.toId()
         );
-        escrow = new ServiceEscrow(terms, address(hook), address(vault));
+        escrow = new ServiceEscrow(terms, address(hook), address(vault), address(this));
         hook.bind(address(vault), address(escrow));
         vault.bindEscrow(address(escrow));
         core.initialize(key, PRICE);

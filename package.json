@@ -13,6 +13,7 @@
     "dev:chain": "anvil --host 127.0.0.1 --chain-id 31337 --gas-limit 30000000",
     "deploy:local": "pnpm --dir backend deploy:local",
     "deploy:unichain": "pnpm --dir backend deploy:unichain",
+    "deploy:factory": "pnpm --dir backend deploy:factory",
     "dev:backend": "pnpm --dir backend dev",
     "dev:frontend": "pnpm --dir frontend dev",
     "demo": "pnpm --dir backend demo",

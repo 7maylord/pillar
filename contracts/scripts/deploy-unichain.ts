@@ -99,7 +99,7 @@ const metricVersion=keccak256(toHex('POOL_RELATIVE_NET_INPUT_V1'));
 const terms={buyer,manager,managerRecipient:manager,platformRecipient:platform,paymentToken,
   budget:12000n*10n**6n,durationSeconds:3600n,activationDeadline:BigInt(now+3600),target0NetInput:10n**15n,
   target1NetInput:10n**15n,maxPriceMoveBps:100,platformFeeBps:500,metricVersion,poolId};
-const escrowInit=encodeDeployData({abi:escrowArtifact.abi,bytecode:escrowArtifact.bytecode,args:[terms,hook,vault]});
+const escrowInit=encodeDeployData({abi:escrowArtifact.abi,bytecode:escrowArtifact.bytecode,args:[terms,hook,vault,bootstrap]});
 const escrow=getCreate2Address({from:bootstrap,salt:escrowSalt,bytecodeHash:keccak256(escrowInit)});
 const deployerArtifact=await artifact('PillarDeployer');
 await call(bootstrap,deployerArtifact.abi,'deploy',[[hookInit,vaultInit,escrowInit],[hookSalt,vaultSalt,escrowSalt],poolKey,Q96]);

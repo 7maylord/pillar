@@ -68,7 +68,7 @@ contract SignedIntentTest is VaultFixture {
             freshHook.metricVersion(),
             freshKey.toId()
         );
-        ServiceEscrow freshEscrow = new ServiceEscrow(terms, address(freshHook), address(signedVault));
+        ServiceEscrow freshEscrow = new ServiceEscrow(terms, address(freshHook), address(signedVault), address(this));
         vm.prank(bootstrapper);
         freshHook.bind(address(signedVault), address(freshEscrow));
         vm.prank(bootstrapper);

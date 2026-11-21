@@ -21,6 +21,7 @@ contract ServiceEscrow is ReentrancyGuard {
     }
     address public immutable hook;
     address public immutable vault;
+    address public immutable bootstrapper;
     bytes32 public immutable termsHash;
     // Assigned only in construction; no administrative setter or upgrade mechanism.
     MandateTerms private terms;
@@ -59,7 +60,7 @@ contract ServiceEscrow is ReentrancyGuard {
     event Claimed(address indexed beneficiary, uint256 amount);
     event ExcessRecovered(uint256 amount);
 
-    constructor(MandateTerms memory terms_, address hook_, address vault_) {
+    constructor(MandateTerms memory terms_, address hook_, address vault_, address bootstrapper_) {
         if (
             terms_.buyer == address(0) || terms_.manager == address(0) || terms_.managerRecipient == address(0)
                 || terms_.platformRecipient == address(0) || terms_.paymentToken.code.length == 0 || terms_.budget == 0
@@ -72,6 +73,7 @@ contract ServiceEscrow is ReentrancyGuard {
         terms = terms_;
         hook = hook_;
         vault = vault_;
+        bootstrapper = bootstrapper_;
         termsHash = keccak256(abi.encode(block.chainid, terms_, hook_, vault_));
     }
 
@@ -81,7 +83,7 @@ contract ServiceEscrow is ReentrancyGuard {
 
     /// @notice Route part of the manager's service payment to follower shares.
     function setFollowerRecipient(address recipient, uint16 bps) external {
-        if (msg.sender != terms.manager) revert Unauthorized();
+        if (msg.sender != terms.manager && msg.sender != bootstrapper) revert Unauthorized();
         if (recipient == address(0) || bps > 1000) revert InvalidFollowerSplit();
         followerRecipient = recipient;
         followerBps = bps;
@@ -89,7 +91,7 @@ contract ServiceEscrow is ReentrancyGuard {
 
     /// @notice One-time binding of the manager's on-chain performance registry.
     function setRegistry(address registry_) external {
-        if (msg.sender != terms.manager) revert Unauthorized();
+        if (msg.sender != terms.manager && msg.sender != bootstrapper) revert Unauthorized();
         if (registry_ == address(0) || address(registry) != address(0)) revert RegistryAlreadySet();
         registry = CuratorRegistry(registry_);
     }
