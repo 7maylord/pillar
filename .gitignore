@@ -17,6 +17,7 @@ node_modules/
 .next/
 *.tsbuildinfo
 /data/
+backend/data/
 /test-results/
 **/test-results/
 /playwright-report/

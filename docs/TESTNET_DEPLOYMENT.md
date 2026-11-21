@@ -32,7 +32,17 @@ docker compose up -d --build
 Verified live: `/health` reports chain 1301 and an indexed head tracking the
 chain; `/mandates`, `/mandates/:escrow`, `/mandates/:escrow/followers` and
 `/curators` return chain data. Headless Chrome loads the dashboard with the
-BETA TESTNET banner, rendered mandate data and no JS errors.
+BETA TESTNET banner, the Funded lifecycle, Indexed API source, Activate and
+Connect-wallet controls, follower book and curator record, with no JS errors.
+
+Notes for beta ops:
+- The public RPC prunes deployment-era logs. On a fresh indexer DB set
+  `INDEXER_START_BLOCK` to a recent block (the indexer otherwise backfills from
+  the deployment block and the RPC returns `pruned history unavailable`).
+- Local runs must point `NEXT_PUBLIC_READ_API_URL` at the active backend port;
+  `frontend/.env.frontend.example` assumes the default 3001.
+- Docker Desktop was paused during verification, so the same checks were run
+  with backend/frontend processes started directly against the testnet env.
 
 ## Caveats
 
