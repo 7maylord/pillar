@@ -5,7 +5,7 @@ import {json,type Manifest} from '../../shared/types.ts';
 const abi=[...PillarHookAbi,...PillarVaultAbi,...ServiceEscrowAbi,...PillarDeployerAbi,...CuratorRegistryAbi];
 export class Indexer{
   readonly db:DatabaseSync;lastIndexed=0n;
-  constructor(readonly client:PublicClient,readonly manifest:Manifest,path:string,readonly confirmations=0){
+  constructor(readonly client:PublicClient,readonly manifest:Manifest,path:string,readonly confirmations=0,readonly startBlock?:bigint){
     if(path!==':memory:')mkdirSync(dirname(path),{recursive:true});this.db=new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS blocks(number INTEGER PRIMARY KEY,hash TEXT NOT NULL,timestamp INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS logs(tx_hash TEXT NOT NULL,log_index INTEGER NOT NULL,block_number INTEGER NOT NULL,block_hash TEXT NOT NULL,address TEXT NOT NULL,event_name TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tx_hash,log_index));
@@ -18,7 +18,7 @@ export class Indexer{
     for(const row of rows){const block=await this.client.getBlock({blockNumber:BigInt(row.number)}).catch(()=>undefined);
       if(block?.hash===row.hash)break;this.rollback(BigInt(row.number));}
     const max=this.db.prepare('SELECT MAX(number) n FROM blocks').get() as {n:number|null};
-    const from=max.n===null?BigInt(this.manifest.deploymentBlock):BigInt(max.n+1);
+    const from=max.n===null?(this.startBlock??BigInt(this.manifest.deploymentBlock)):BigInt(max.n+1);
     for(let start=from;start<=confirmed;start+=500n){const end=start+499n<confirmed?start+499n:confirmed;
       const watched=[this.manifest.deployer,this.manifest.hook,this.manifest.vault,this.manifest.escrow,...(this.manifest.registry?[this.manifest.registry]:[])];
       const logs=await this.client.getLogs({address:watched,fromBlock:start,toBlock:end});
