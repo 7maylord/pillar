@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "dependencies": [
+    {
+      "name": "uniswap-hooks",
+      "repository": "OpenZeppelin/uniswap-hooks",
+      "revision": "bd5287c4a9f5c22c2393f7587a9b357662916115",
+      "path": "lib/uniswap-hooks",
+      "sourceDirectories": [
+        "src"
+      ],
+      "sourceSha256": "4c2fa40f1c2bc5fa9c1778896aad86820fb4d83f9d5683820949b076d3e25f9d"
+    },
+    {
+      "name": "v4-core",
+      "repository": "Uniswap/v4-core",
+      "revision": "d153b048868a60c2403a3ef5b2301bb247884d46",
+      "path": "lib/v4-core",
+      "sourceDirectories": [
+        "src",
+        "test/utils"
+      ],
+      "sourceSha256": "15c57684127e3a235d9264cdebc5164f3f76b34c8b4391c5011fc60e90fe6456"
+    },
+    {
+      "name": "v4-periphery",
+      "repository": "Uniswap/v4-periphery",
+      "revision": "7ebd04b161745b75ed0c24ba2df3bc7c25f65606",
+      "path": "lib/v4-periphery",
+      "sourceDirectories": [
+        "src"
+      ],
+      "sourceSha256": "04b7c6f213ab7be012ad17c6b9722c55c94dbc682ccb6d69cf799cfbb5cb304e"
+    },
+    {
+      "name": "openzeppelin-contracts",
+      "repository": "OpenZeppelin/openzeppelin-contracts",
+      "revision": "fcbae5394ae8ad52d8e580a3477db99814b9d565",
+      "path": "lib/openzeppelin-contracts",
+      "sourceDirectories": [
+        "contracts"
+      ],
+      "sourceSha256": "6de38264fcb9902759798bebb188db24b0b8c01af64f716fff7a2732e0d20e14"
+    },
+    {
+      "name": "forge-std",
+      "repository": "foundry-rs/forge-std",
+      "revision": "a6d71da563bbb8d6eef8fbec3a16c61c603d2764",
+      "path": "lib/forge-std",
+      "sourceDirectories": [
+        "src"
+      ],
+      "sourceSha256": "5449cd646862552e8907b635761086b2e9317f9ee5d03fe5e42ac271e66408e8"
+    }
+  ],
+  "transitiveDependencies": [
+    {
+      "name": "solmate",
+      "repository": "transmissions11/solmate",
+      "revision": "4b47a19038b798b4a33d9749d25e570443520647",
+      "path": "lib/v4-core/lib/solmate",
+      "sourceDirectories": [
+        "src"
+      ],
+      "sourceSha256": "b3b628fb77a3003b66a5a065c0517130bd7f6de4c86670e2a0743c3c0bd5c692"
+    }
+  ]
+}

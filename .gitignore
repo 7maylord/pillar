@@ -7,11 +7,8 @@ out/
 /contracts/broadcast/*/31337/
 /contracts/broadcast/**/dry-run/
 
-# Pillar dependencies are restored from exact revisions by the bootstrap script.
-/lib/v4-core/
-/lib/v4-periphery/
-/lib/openzeppelin-contracts/
-/lib/uniswap-hooks/
+# Solidity dependencies are restored from exact revisions by bootstrap-deps.sh.
+/lib/
 
 # Dotenv file
 .env
@@ -21,8 +18,12 @@ node_modules/
 *.tsbuildinfo
 /data/
 /test-results/
+**/test-results/
 /playwright-report/
 /deployments/local-*.json
+/deployments/31337.json
+/deployments/demo-evidence.json
+/frontend/public/deployment.json
 
 # Python cache
 __pycache__/
