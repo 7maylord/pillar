@@ -1,64 +1,70 @@
 # Pillar
 
-Pillar is a local Uniswap v4 prototype for buying a measurable liquidity
-service. A treasury escrows a fixed budget; a manager supplies its own capital;
-the hook integrates the seconds in which both directional depth targets are met;
-and settlement pays only for the measured service.
+Pillar is a Uniswap v4 protocol for **measurable liquidity service**. A treasury
+escrows a fixed budget; a manager supplies its own capital; the hook integrates
+the seconds in which both directional depth targets are met; and settlement pays
+only for the measured service.
 
 The metric is conservative, fee-exclusive net curve input within an immutable
 local pool-price movement bound. It does **not** certify external fair value,
 guarantee fills, include gas/fees, or promise manager profitability.
 
+A **long-lived `PillarFactory`** deploys a complete mandate stack (hook, vault,
+escrow, curator registry and follower book) on demand. One factory deployment
+serves unlimited mandates — each new mandate is a transaction, not a redeploy.
+The beta factory is deployed on Unichain Sepolia at
+`0x76b6a700a01949692de2ae48c4316a059959d699`.
+
 ## What is implemented
 
-- A seven-callback Uniswap v4 hook with bounded piecewise depth math, a
-  three-position registry, and a monotonic service clock.
-- Separate vault custody and escrow budget accounting, exact conservation,
-  isolated claims, early termination, fee collection, and principal exit.
+- A seven-callback v4 hook with bounded piecewise depth math, a three-position
+  registry and a monotonic service clock.
+- Vault custody and escrow budget accounting with exact conservation, isolated
+  claims, early termination, fee collection and principal exit.
 - Typed active repairs with nonce, deadline, tick drift, range, contribution,
-  inventory, cooldown, and postcondition bounds.
-- Atomic local deployment, generated ABIs, manifest verification, deterministic
-  shortfall/failed-repair/successful-repair/settlement evidence.
-- A persistent event indexer, read-only API, restart-aware keeper, and responsive
-  wallet-enabled dashboard with direct-chain fallback.
-- 132 Solidity tests (including versioned-policy, EIP-712 intent, migration,
-  curator-record, follower-share and capacity checks), 118 independent reference vectors,
-  an 8,192-call stateful campaign, eighteen Node tests, gas snapshots, and
-  browser reconciliation tests.
+  inventory, cooldown and postcondition bounds.
+- **Curator layer:** versioned policies, EIP-712 manager-signed rebalance
+  intents, timelocked policy migration with opt-out, an append-only on-chain
+  curator registry, and pro-rata follower shares with service-yield
+  distribution and registry-gated capacity.
+- A reusable CREATE2 factory with off-chain hook-address mining verified
+  on-chain; backend salt-mining API and dashboard "Create mandate" flow.
+- A persistent event indexer, read-only API, restart-aware keeper, and wallet-
+  enabled dashboard with direct-chain fallback.
+- 134 Solidity tests, 21 Node tests, 118 reference vectors, an 8,192-call
+  stateful campaign, a Medusa fuzz campaign and browser reconciliation tests.
 
-Implementation evidence is indexed in
-[docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md). See the
+Evidence: [implementation status](docs/IMPLEMENTATION_STATUS.md),
 [security model](docs/SECURITY.md), [gas report](docs/GAS_REPORT.md),
-[integration inventory](docs/INTEGRATIONS.md), and
-[deterministic demo](docs/DEMO.md). External submission work is separated in the
-[submission checklist](docs/SUBMISSION_CHECKLIST.md).
-
-The [Pillar improvement roadmap](docs/PILLAR_IMPROVEMENT_ROADMAP.md) records
-proposed work to demonstrate an advantage: comparative benchmarks, mandate-aware
-planning, controlled recovery, and economic evidence. These improvements are not
-part of the implemented milestone claims above.
+[integration inventory](docs/INTEGRATIONS.md),
+[production plan](docs/PRODUCTION_IMPLEMENTATION_PLAN.md). Caveats and remaining
+audit work: [testnet readiness](docs/TESTNET_READINESS.md). The beta deployment,
+factory address and verified mandate are recorded in
+[testnet deployment](docs/TESTNET_DEPLOYMENT.md).
 
 ## Repository layout
 
-The Foundry project lives in `contracts/`: production contracts in
-`contracts/src/`, Solidity tests in `contracts/test/`, Forge scripts in
-`contracts/script/`, and the tooling scripts in `contracts/scripts/`. Pinned
-Solidity dependencies stay in the repository-root `lib/` (the `contracts/`
-Foundry config points at `../lib`). The application lives in `backend/` and
-`frontend/`. Each is an independent pnpm project with its own `package.json`,
-`pnpm-lock.yaml`, and `node_modules`; there is no root-level Node install. Shared
-helpers and generated ABIs live in each app (`backend/shared`, `backend/abi`,
-`frontend/shared`, `frontend/abi`). Run Forge either from `contracts/` or with
-`forge --root contracts` from the root.
+- `contracts/` — Foundry project: `src/`, `test/`, `script/`, `scripts/`,
+  `foundry.toml`, `remappings.txt`. Dependencies stay in root `lib/` via
+  `../lib`; run Forge from `contracts/` or with `forge --root contracts`.
+- `backend/` — independent pnpm app: chain reader, indexer, keeper, read API,
+  typed-data builders (`strategy/intents.ts`, `strategy/mandates.ts`).
+- `frontend/` — independent pnpm Next.js app: dashboard, wallet actions and
+  "Create mandate" form.
+- `docs/` — specification, evidence, roadmap and plans.
+
+Each app owns its `package.json`, `pnpm-lock.yaml` and `node_modules`; there is
+no root-level Node install. Env files live beside the code that uses them
+(`contracts/.env.*`, `backend/.env.*`, `frontend/.env.*`), with `.example`
+templates committed and real files gitignored.
 
 ## Prerequisites
 
-- Foundry 1.5.1 with Solidity 0.8.26 / Cancun support
+- Foundry 1.5.1, Solidity 0.8.26 / Cancun
 - Node 24.15.0 and pnpm 10.25.0
-- Python 3 and Git
-- Medusa 1.3.1 for the `pnpm fuzz:medusa` campaign; the script provisions a
-  local `crytic-compile` venv automatically
-- Network access only for the first dependency install
+- Python 3, Git, Docker (optional, for the packaged stack)
+- Medusa 1.3.1 for `pnpm fuzz:medusa` (local-only; provisions its own venv)
+- Network access for the first dependency install
 
 ## Validate everything
 
@@ -72,28 +78,18 @@ pnpm contracts:build
 pnpm contracts:test
 pnpm contracts:invariants
 pnpm contracts:gas
-pnpm fuzz:medusa
+pnpm fuzz:medusa   # optional, local only
 pnpm test
 pnpm typecheck
 pnpm build
 ```
 
-`pnpm fuzz:medusa` is a local-only campaign and is not run by GitHub Actions; it
-requires Medusa and provisions its own `crytic-compile` venv.
-
-## Run the local product
-
-Run the persistent commands in separate terminals:
+## Local demo (Anvil, chain 31337)
 
 ```sh
-pnpm dev:chain
-pnpm dev:backend
-pnpm dev:frontend
-```
-
-After the chain starts, use another terminal:
-
-```sh
+pnpm dev:chain                 # terminal 1
+pnpm dev:backend               # terminal 2
+pnpm dev:frontend              # terminal 3
 pnpm abi:export
 pnpm deploy:local
 pnpm verify:deployment
@@ -101,27 +97,45 @@ pnpm demo
 pnpm test:e2e
 ```
 
-Open `http://127.0.0.1:3000`. Env files are kept beside the code that uses them:
-`contracts/.env.local.example`, `backend/.env.local.example` and
-`frontend/.env.local.example` show the local defaults. For testnet, use
-`contracts/.env.deploy.example`, `backend/.env.backend.example` and
-`frontend/.env.frontend.example`. The keeper is disabled by default; if enabled, its
-private key must match the manifest operator and must never use a `NEXT_PUBLIC_`
-variable. Browser tests additionally require Playwright's Chrome/Chromium setup:
-`pnpm test:browser`.
+Open `http://127.0.0.1:3000`. Local scripts reject unexpected URLs, chain IDs or
+non-Anvil clients before using public Anvil keys. Browser tests require
+Playwright's Chrome/Chromium (`pnpm test:browser`).
 
-The local scripts reject an unexpected URL, chain ID, or non-Anvil client before
-using the public Anvil mnemonic. They use mock assets only and never target a
-public network.
+## Testnet beta (Unichain Sepolia, chain 1301)
 
-## Submission state
+Copy the templates and fill in `PRIVATE_KEY` in `contracts/.env.deploy`:
 
-M0–M8 are implemented and locally verified. M9's repository evidence, screenshot,
-credits, and recording script are present. The local manifest and demo evidence are
-pinned to validated source commit `664e88c`. A human still has to record/publish the
-under-five-minute narrated video and provide any external submission/project IDs.
-There are no claimed partner integrations or public deployments.
+```sh
+cp contracts/.env.deploy.example contracts/.env.deploy
+cp backend/.env.backend.example backend/.env.backend
+cp frontend/.env.frontend.example frontend/.env.frontend
+```
 
-The complete source specification and product decisions remain in
-[PILLAR_README_PRD_TRD.md](PILLAR_README_PRD_TRD.md). Dependency revisions
-and hashes are recorded in `dependencies.lock.json`.
+Optional one-time steps to deploy the factory and create a mandate:
+
+```sh
+pnpm deploy:factory
+# POST /factory/build with mandate parameters, then:
+pnpm create:mandate
+```
+
+The running stack is documented in
+[docs/TESTNET_DEPLOYMENT.md](docs/TESTNET_DEPLOYMENT.md). The Docker packaging
+(`Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml`) builds both
+services; `docker compose up -d` runs the integrated beta stack. A plain-pnpm
+local run against testnet also works — point `NEXT_PUBLIC_READ_API_URL` at the
+active backend port and set `FACTORY_ADDRESS` / `INDEXER_START_BLOCK` as needed.
+
+**Beta limits:** mock assets with permissionless mint, no independent audit, no
+asset allowlist or price oracle. Not suitable for real funds.
+
+## Production status
+
+The core prototype and curator layer are locally verified and beta-deployed.
+Remaining production work is in
+[docs/PRODUCTION_IMPLEMENTATION_PLAN.md](docs/PRODUCTION_IMPLEMENTATION_PLAN.md):
+independent security review/fork rehearsal, expanded invariant coverage and
+benchmark reconciliation. No audit or production claim is made.
+
+The original specification is [PILLAR_README_PRD_TRD.md](PILLAR_README_PRD_TRD.md);
+dependency revisions and hashes are in `dependencies.lock.json`.
