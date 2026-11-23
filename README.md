@@ -1,141 +1,177 @@
 # Pillar
 
-Pillar is a Uniswap v4 protocol for **measurable liquidity service**. A treasury
-escrows a fixed budget; a manager supplies its own capital; the hook integrates
-the seconds in which both directional depth targets are met; and settlement pays
-only for the measured service.
+**Measured, curated liquidity — native to Uniswap v4.**
 
-The metric is conservative, fee-exclusive net curve input within an immutable
-local pool-price movement bound. It does **not** certify external fair value,
-guarantee fills, include gas/fees, or promise manager profitability.
+A treasury funds a mandate: *"keep two-sided depth available within a bounded
+local price move."* A manager commits capital and rebalances it. Pillar's hook
+measures whether the mandate was actually met, second by second, and the escrow
+pays **only for the qualified time**. Managers build a verifiable on-chain
+record; followers can back them pro rata and share the service yield.
 
-A **long-lived `PillarFactory`** deploys a complete mandate stack (hook, vault,
-escrow, curator registry and follower book) on demand. One factory deployment
-serves unlimited mandates — each new mandate is a transaction, not a redeploy.
-The beta factory is deployed on Unichain Sepolia at
-`0x76b6a700a01949692de2ae48c4316a059959d699`.
+The hook is not a bot wrapper: it is a rule-enforcing meter inside the pool, and
+the whole system is deployed by one permanent factory — each new mandate is a
+transaction, not a redeploy.
 
-## What is implemented
+> **Live beta (Unichain Sepolia, chain 1301):** factory
+> [`0x76b6a700a01949692de2ae48c4316a059959d699`](https://sepolia.uniscan.xyz/address/0x76b6a700a01949692de2ae48c4316a059959d699),
+> with Mandate #1 created through it. See [the deployment record](docs/TESTNET_DEPLOYMENT.md).
 
-- A seven-callback v4 hook with bounded piecewise depth math, a three-position
-  registry and a monotonic service clock.
-- Vault custody and escrow budget accounting with exact conservation, isolated
-  claims, early termination, fee collection and principal exit.
-- Typed active repairs with nonce, deadline, tick drift, range, contribution,
-  inventory, cooldown and postcondition bounds.
-- **Curator layer:** versioned policies, EIP-712 manager-signed rebalance
-  intents, timelocked policy migration with opt-out, an append-only on-chain
-  curator registry, and pro-rata follower shares with service-yield
-  distribution and registry-gated capacity.
-- A reusable CREATE2 factory with off-chain hook-address mining verified
-  on-chain; backend salt-mining API and dashboard "Create mandate" flow.
-- A persistent event indexer, read-only API, restart-aware keeper, and wallet-
-  enabled dashboard with direct-chain fallback.
-- 134 Solidity tests, 21 Node tests, 118 reference vectors, an 8,192-call
-  stateful campaign, a Medusa fuzz campaign and browser reconciliation tests.
+---
 
-Evidence: [implementation status](docs/IMPLEMENTATION_STATUS.md),
-[security model](docs/SECURITY.md), [gas report](docs/GAS_REPORT.md),
-[integration inventory](docs/INTEGRATIONS.md),
-[production plan](docs/PRODUCTION_IMPLEMENTATION_PLAN.md). Caveats and remaining
-audit work: [testnet readiness](docs/TESTNET_READINESS.md). The beta deployment,
-factory address and verified mandate are recorded in
-[testnet deployment](docs/TESTNET_DEPLOYMENT.md).
+## The problem Pillar attacks
+
+The UHI11 brief names five open problems. Pillar's answer to each:
+
+| Open problem | Pillar's answer |
+| --- | --- |
+| Passive LPs drift out of range and stop earning | A bounded repair path with typed plans, cooldown and postconditions keeps depth live; the hook measures the result |
+| ALMs wrap Uniswap externally, adding trust and gas | Positions live in a vault that owns its own v4 positions; the hook enforces rules inside the pool callbacks |
+| No on-chain way to verify a manager's record | `CuratorRegistry` stores append-only per-epoch qualified seconds, repairs, fees and policy version |
+| Keeper rebalances are front-runnable and costly | EIP-712 manager-signed intents: the keeper/relayer carries a signed plan it cannot alter; bounds are checked on-chain |
+| Curator economics are bespoke per vault | A standard mandate stack (escrow + policy + registry + follower shares) created by one factory |
+
+**Win condition from the brief — automation + accountability + LP exit rights —
+is exactly the shape of the system:** automated bounded rebalancing, verifiable
+service records, and exits through escrow claims / transferable shares.
+
+## What the hook actually does
+
+| Callback | Behaviour |
+| --- | --- |
+| `beforeInitialize` / `afterInitialize` | Binds the pool identity to the mandate |
+| `before/afterAddLiquidity`, `before/afterRemoveLiquidity` | Keeps a three-position registry in sync; only the vault can move core positions |
+| `beforeSwap` | Authenticates the pool and checkpoints the service clock |
+| `afterSwap` | Refreshes depth from real core state and marks the mandate qualified / unqualified |
+
+The metric is conservative: fee-exclusive net curve input in both directions
+before local price moves beyond an immutable bound. It is **not** external fair
+value — Pillar never claims to guarantee fills, include gas, or promise profit.
+
+## The full product, end to end
+
+1. **Factory deploys a mandate.** `PillarFactory.createMandate` CREATE2-deploys
+   hook + vault + escrow + curator registry + follower book in one transaction.
+   The hook address is mined off-chain so its low 14 bits are exactly `0x2fc0`
+   (the seven callbacks above); the factory verifies the salt, flags and bindings
+   on-chain before initializing the pool.
+2. **Buyer funds the escrow** with a fixed budget; the manager activates.
+3. **Manager commits capital** to the vault and sets a range. Rebalances are typed
+   plans bounded by a versioned `Policy` (tick shift, fraction moved, widths,
+   idle bounds, cooldown, approved pool, postconditions).
+4. **Swaps happen.** The hook measures depth and the clock accrues only qualified
+   seconds. Shortfalls stop payment — and a missing service interval cannot be
+   faked by a refund.
+5. **Settlement** pays the manager from measured qualified time, the platform its
+   fee, and refunds the buyer for undelivered time. Claims are isolated.
+6. **Followers** buy pro-rata shares in the follower book and receive a cut of the
+   service payment (registry-gated capacity grows with verified performance).
+7. **Curator record** is written on-chain at settlement and surfaced in the
+   dashboard, so the next buyer can decide whom to fund.
+
+## Implemented features
+
+### Core service
+
+- Seven-callback v4 hook with bounded piecewise `DepthMath`, position registry
+  and monotonic `ServiceAccounting` clock
+- Vault custody with real v4 positions, exact transfer/conservation checks,
+  reentrancy and unlock guards, principal exit and terminal-state recovery
+- `ServiceEscrow`: funding, activation, early termination, preview settlement,
+  isolated claims and refunds
+- Atomic CREATE2 deployment with deterministic ABIs and manifest verification
+
+### Curator layer (the UHI11 white-space twist)
+
+| Feature | What it gives you | Status |
+| --- | --- | --- |
+| Versioned `Policy` config | Explicit, inspectable authority: max tick shift, max fraction moved per epoch, approved pool | Implemented |
+| EIP-712 signed intents | Manager signs a plan; anyone can deliver it; bounds still enforced on-chain — no trusted keeper | Implemented |
+| Timelocked migration + opt-out | Upgrade the *policy*, not the code; manager or depositor can exit during the window | Implemented |
+| On-chain curator registry | Append-only epoch records: qualified seconds, repairs, realised fees, policy version | Implemented |
+| Follower shares | Pro-rata shares, service-yield distribution, registry-gated capacity, fair-value redemption after settlement | Implemented (partial twist) |
+| Consent-filtered following | Followers sign personal limits for each rebalance | Designed; not built (follower assets are not deployed in rebalances today) |
+
+### Automation and tooling
+
+- Restart-aware keeper, persistent SQLite indexer, read-only Fastify API,
+  headless reconciled demo, and a Next.js dashboard with direct-chain fallback
+- Off-chain salt mining exposed through `POST /factory/build`; `GET /factory`
+  discovers every mandate from indexed `MandateCreated` events
+- Medusa fuzz harness with shared Forge state machine; CI runs the full Forge,
+  Node, typecheck and build suite from the repository root
+
+### Honest boundaries
+
+No dynamic fees, no custom curve, no proxy/upgradable implementation — the pool
+keeps the standard constant-product curve and a static 0.3% fee, and contract
+code is immutable. No external price oracle, asset allowlist, independent audit
+or comparative benchmark results yet. Followers currently share service yield;
+they do **not** yet mirror each rebalance. See
+[testnet readiness](docs/TESTNET_READINESS.md) and
+[security](docs/SECURITY.md).
+
+## Why a judge should care
+
+- **Not another generic rebalancer.** The hook meters a *paid service* and ties
+  revenue to verified delivery; refunds are a consequence, not the product.
+- **Fills white space.** Signed-intent rebalancing, bounded curator permissions,
+  an on-chain track record and version migration are four of the brief's four
+  zero-match ideas; follow-the-manager shares are lightly explored.
+- **One permanent address.** The factory means no redeploy per mandate, no key
+  rotation, and a stable integration point — the practical shape of a long-term
+  protocol rather than a one-off demo.
+- **Runs where it counts.** Contracts, backend, frontend and factory-created
+  mandates are verified on a public testnet, not only in a local fixture.
+- **Measured claims.** 134 Solidity tests, 21 backend tests, a Medusa campaign,
+  118 reference vectors, browser E2E, and published evidence docs. Roadmap items
+  are labelled proposed, never presented as shipped.
 
 ## Repository layout
 
-- `contracts/` — Foundry project: `src/`, `test/`, `script/`, `scripts/`,
-  `foundry.toml`, `remappings.txt`. Dependencies stay in root `lib/` via
-  `../lib`; run Forge from `contracts/` or with `forge --root contracts`.
+- `contracts/` — Foundry project (`src/`, `test/`, `script/`, `scripts/`,
+  `foundry.toml`, `remappings.txt`). Dependencies stay in root `lib/` via
+  `../lib`; run Forge from `contracts/` or `forge --root contracts`.
 - `backend/` — independent pnpm app: chain reader, indexer, keeper, read API,
-  typed-data builders (`strategy/intents.ts`, `strategy/mandates.ts`).
-- `frontend/` — independent pnpm Next.js app: dashboard, wallet actions and
-  "Create mandate" form.
-- `docs/` — specification, evidence, roadmap and plans.
+  EIP-712 typed-data builders and CREATE2 mandate builder.
+- `frontend/` — independent pnpm Next.js app: dashboard, wallet controls,
+  leaderboard, follower book and "Create mandate" form.
+- `docs/` — specification, evidence, roadmap and plans. Env files live beside
+  the code that uses them; real env files are gitignored.
 
-Each app owns its `package.json`, `pnpm-lock.yaml` and `node_modules`; there is
-no root-level Node install. Env files live beside the code that uses them
-(`contracts/.env.*`, `backend/.env.*`, `frontend/.env.*`), with `.example`
-templates committed and real files gitignored.
+## Prerequisites and verification
 
-## Prerequisites
-
-- Foundry 1.5.1, Solidity 0.8.26 / Cancun
-- Node 24.15.0 and pnpm 10.25.0
-- Python 3, Git, Docker (optional, for the packaged stack)
-- Medusa 1.3.1 for `pnpm fuzz:medusa` (local-only; provisions its own venv)
-- Network access for the first dependency install
-
-## Validate everything
+Foundry 1.5.1 / Solidity 0.8.26, Node 24.15.0, pnpm 10.25.0, Python 3. Medusa
+1.3.1 for the optional local fuzz campaign; Docker for the packaged stack.
 
 ```sh
 pnpm --dir backend install --frozen-lockfile
 pnpm --dir frontend install --frozen-lockfile
 pnpm deps:bootstrap
-python3 contracts/scripts/depth-reference.py --check
-pnpm contracts:fmt
-pnpm contracts:build
-pnpm contracts:test
-pnpm contracts:invariants
-pnpm contracts:gas
+pnpm contracts:fmt && pnpm contracts:build && pnpm contracts:test
+pnpm contracts:invariants && pnpm contracts:gas
+pnpm test && pnpm typecheck && pnpm build
 pnpm fuzz:medusa   # optional, local only
-pnpm test
-pnpm typecheck
-pnpm build
 ```
 
-## Local demo (Anvil, chain 31337)
+## Run it
 
-```sh
-pnpm dev:chain                 # terminal 1
-pnpm dev:backend               # terminal 2
-pnpm dev:frontend              # terminal 3
-pnpm abi:export
-pnpm deploy:local
-pnpm verify:deployment
-pnpm demo
-pnpm test:e2e
-```
+**Local (Anvil, 31337):** `pnpm dev:chain`, `pnpm dev:backend`, `pnpm dev:frontend`,
+then `pnpm abi:export && pnpm deploy:local && pnpm demo && pnpm test:e2e`. Open
+`http://127.0.0.1:3000`.
 
-Open `http://127.0.0.1:3000`. Local scripts reject unexpected URLs, chain IDs or
-non-Anvil clients before using public Anvil keys. Browser tests require
-Playwright's Chrome/Chromium (`pnpm test:browser`).
+**Testnet beta:** copy `contracts/.env.deploy.example`,
+`backend/.env.backend.example`, `frontend/.env.frontend.example` to their local
+counterparts and set a funded `PRIVATE_KEY`. Then optionally
+`pnpm deploy:factory` and, with parameters built by `POST /factory/build`,
+`pnpm create:mandate`. Docker users can run `docker compose up -d`. Details in
+[docs/TESTNET_DEPLOYMENT.md](docs/TESTNET_DEPLOYMENT.md).
 
-## Testnet beta (Unichain Sepolia, chain 1301)
+## Documentation map
 
-Copy the templates and fill in `PRIVATE_KEY` in `contracts/.env.deploy`:
-
-```sh
-cp contracts/.env.deploy.example contracts/.env.deploy
-cp backend/.env.backend.example backend/.env.backend
-cp frontend/.env.frontend.example frontend/.env.frontend
-```
-
-Optional one-time steps to deploy the factory and create a mandate:
-
-```sh
-pnpm deploy:factory
-# POST /factory/build with mandate parameters, then:
-pnpm create:mandate
-```
-
-The running stack is documented in
-[docs/TESTNET_DEPLOYMENT.md](docs/TESTNET_DEPLOYMENT.md). The Docker packaging
-(`Dockerfile.backend`, `Dockerfile.frontend`, `docker-compose.yml`) builds both
-services; `docker compose up -d` runs the integrated beta stack. A plain-pnpm
-local run against testnet also works — point `NEXT_PUBLIC_READ_API_URL` at the
-active backend port and set `FACTORY_ADDRESS` / `INDEXER_START_BLOCK` as needed.
-
-**Beta limits:** mock assets with permissionless mint, no independent audit, no
-asset allowlist or price oracle. Not suitable for real funds.
-
-## Production status
-
-The core prototype and curator layer are locally verified and beta-deployed.
-Remaining production work is in
-[docs/PRODUCTION_IMPLEMENTATION_PLAN.md](docs/PRODUCTION_IMPLEMENTATION_PLAN.md):
-independent security review/fork rehearsal, expanded invariant coverage and
-benchmark reconciliation. No audit or production claim is made.
-
-The original specification is [PILLAR_README_PRD_TRD.md](PILLAR_README_PRD_TRD.md);
-dependency revisions and hashes are in `dependencies.lock.json`.
+- [Implementation status](docs/IMPLEMENTATION_STATUS.md) — milestone-by-milestone evidence
+- [Improvement roadmap](docs/PILLAR_IMPROVEMENT_ROADMAP.md) — claims, criticisms, white-space features and what remains proposed
+- [Production implementation plan](docs/PRODUCTION_IMPLEMENTATION_PLAN.md) — architecture and release gates
+- [Testnet readiness](docs/TESTNET_READINESS.md) / [deployment](docs/TESTNET_DEPLOYMENT.md)
+- [Security](docs/SECURITY.md), [gas report](docs/GAS_REPORT.md),
+  [dependency baseline](docs/DEPENDENCIES.md), [deterministic demo](docs/DEMO.md)
+- Original specification: [PILLAR_README_PRD_TRD.md](PILLAR_README_PRD_TRD.md)
