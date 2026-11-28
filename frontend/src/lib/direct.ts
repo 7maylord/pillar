@@ -1,8 +1,9 @@
 import {createPublicClient,http,erc20Abi} from 'viem';
 import {PillarHookAbi,PillarLensAbi,PillarVaultAbi,ServiceEscrowAbi} from '../../abi/index';
 import {appChain} from './chain';
-export async function directSnapshot(){
+export async function directSnapshot(escrow:string|null){
   const m=await fetch('/deployment.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw new Error('Local deployment manifest is missing');return r.json();});
+  if(!escrow||m.escrow.toLowerCase()!==escrow.toLowerCase())throw new Error('Waiting for the indexer to load this mandate. This page will retry automatically.');
   const rpc=process.env.NEXT_PUBLIC_RPC_HTTP_URL??'http://127.0.0.1:8545';
   const client=createPublicClient({chain:appChain(Number(m.chainId),rpc),transport:http(rpc)});
   if(await client.getChainId()!==Number(m.chainId))throw new Error(`RPC chain does not match manifest chain ${m.chainId}`);const sourceBlock=await client.getBlockNumber({cacheTime:0}),sourceTimestamp=(await client.getBlock({blockNumber:sourceBlock})).timestamp;

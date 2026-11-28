@@ -1,2 +1,7 @@
 import {Dashboard} from '../components/dashboard';
-export default function Page(){return <Dashboard/>}
+import {Landing} from '../components/landing';
+
+export default async function Page({searchParams}:{searchParams:Promise<{mandate?:string}>}){
+  const {mandate}=await searchParams;
+  return mandate ? <Dashboard/> : <Landing/>;
+}
