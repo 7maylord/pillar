@@ -2,9 +2,9 @@ import type {ChainReader} from '../chain/reader.ts';
 import {PillarLensAbi} from '../../abi/index.ts';
 import {amounts,floorTick} from '../../shared/math.ts';
 const readiness=['repair','unbound','busy','core-unlocked','not-active','expired','cooldown'];
-export async function evaluateRepair(reader:ChainReader){
+export async function evaluateRepair(reader:ChainReader,managerMayRepair=false){
   const s=await reader.snapshot();const [status,nonce]=s.readiness as readonly [number,bigint,bigint];
-  if(typeof s.operator==='string'&&/^0x0{40}$/i.test(s.operator))return {status:'operator-disabled'};
+  if(!managerMayRepair&&typeof s.operator==='string'&&/^0x0{40}$/i.test(s.operator))return {status:'operator-disabled'};
   if(status!==0)return {status:readiness[status]??'unavailable'};
   const [qualified]=[Boolean((s.depth as readonly unknown[])[2])];if(qualified)return {status:'healthy'};
   const [,tick]=s.slot0 as readonly [bigint,number,number,number];const center=floorTick(tick);

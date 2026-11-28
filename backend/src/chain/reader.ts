@@ -34,7 +34,7 @@ export class ChainReader{
     const block=await this.client.getBlock({blockNumber:sourceBlock});
     const lifecycle=Number(state),provisional=!([3,4,5].includes(lifecycle));
     return {chainId:m.chainId,sourceBlock,sourceBlockHash:block.hash,sourceTimestamp:block.timestamp,provisional,
-      addresses:{hook:m.hook,vault:m.vault,escrow:m.escrow,poolManager:m.poolManager},assets:{token0:m.token0,token1:m.token1,payment:m.paymentToken},
+      network:m.network,mock:m.mock,followerActions:Boolean(m.factory&&m.deployer.toLowerCase()===m.factory.toLowerCase()),poolKey:m.poolKey,addresses:{lens:m.lens,swapRouter:m.swapRouter,followerBook:m.followerBook,hook:m.hook,vault:m.vault,escrow:m.escrow,poolManager:m.poolManager},assets:{token0:m.token0,token1:m.token1,payment:m.paymentToken},
       codeVersion:{compiler:m.compiler,sourceCommit:m.sourceCommit,termsHash:m.termsHash,policyHash:m.policyHash},terms,state:lifecycle,funded,settlement,config,depth,clock,positions,readiness,operator,lastRebalanceAt,policyHash,slot0,
       balances:{idle0,idle1,escrow:escrowBalance},claims:{buyer:buyerClaim,manager:managerClaim,platform:platformClaim},
       follower:follower?{shares:follower[0],idle0:follower[1],idle1:follower[2],pendingYield:follower[3],capacity:follower[4]}:undefined};

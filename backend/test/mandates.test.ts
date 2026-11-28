@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {buildMandateCreation,type MandateInput} from '../src/strategy/mandates.ts';
-import {getCreate2Address,keccak256} from 'viem';
+import {encodeDeployData,getCreate2Address,keccak256,toHex} from 'viem';
+import {PillarHookAbi,ServiceEscrowAbi} from '../abi/index.ts';
 
 const FACTORY='0x00000000000000000000000000000000000000f0' as const;
 const POOL_MANAGER='0x00000000000000000000000000000000000000c0' as const;
@@ -24,17 +25,29 @@ test('mines a hook salt with the exact 0x2fc0 permission bits',()=>{
   const mask=0x3fffn,flags=0x2fc0n;
   assert.equal(BigInt(built.expected.hook)&mask,flags);
   assert.equal(built.key.hooks.toLowerCase(),built.expected.hook.toLowerCase());
-  const predicted=getCreate2Address({from:FACTORY,salt:built.salts[0],bytecodeHash:keccak256(built.initCodes[0])});
+  const config={...built.key,initialSqrtPriceX96:built.price,target0NetInput:input.target0NetInput,
+    target1NetInput:input.target1NetInput,maxPriceMoveBps:input.maxPriceMoveBps,durationSeconds:input.durationSeconds};
+  const init=encodeDeployData({abi:PillarHookAbi,bytecode:built.creationCodes[0],args:[input.poolManager,FACTORY,config]});
+  const predicted=getCreate2Address({from:FACTORY,salt:built.salts[0],bytecodeHash:keccak256(init)});
   assert.equal(predicted.toLowerCase(),built.expected.hook.toLowerCase());
 });
 
 test('builds deterministic non-hook salts and matching addresses',()=>{
   const built=buildMandateCreation(input,bytecodes);
   assert.equal(built.salts.length,5);
-  assert.equal(built.initCodes.length,5);
-  assert.equal(built.salts[1],built.salts[0]===built.salts[1]?built.salts[1]:built.salts[1]);
-  const escrowPredicted=getCreate2Address({from:FACTORY,salt:built.salts[2],bytecodeHash:keccak256(built.initCodes[2])});
+  assert.deepEqual(built.creationCodes,Object.values(bytecodes));
+  assert.deepEqual(built.salts.slice(1),['VAULT','ESCROW','REGISTRY','FOLLOWER'].map(name=>keccak256(toHex(name))));
+  const init=encodeDeployData({abi:ServiceEscrowAbi,bytecode:built.creationCodes[2],args:[built.terms,built.expected.hook,built.expected.vault,FACTORY]});
+  const escrowPredicted=getCreate2Address({from:FACTORY,salt:built.salts[2],bytecodeHash:keccak256(init)});
   assert.equal(escrowPredicted.toLowerCase(),built.expected.escrow.toLowerCase());
   assert.equal(built.terms.manager,input.manager);
   assert.equal(built.terms.budget,input.budget);
+});
+
+test('identical terms can issue two independent hook addresses',()=>{
+  const first=buildMandateCreation(input,bytecodes);
+  const second=buildMandateCreation(input,bytecodes);
+  assert.notEqual(first.expected.hook,second.expected.hook);
+  assert.notEqual(first.salts[0],second.salts[0]);
+  assert.notEqual(first.expected.escrow,second.expected.escrow);
 });
