@@ -2,6 +2,7 @@
 pragma solidity 0.8.26;
 
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 import {TransientStateLibrary} from "@uniswap/v4-core/src/libraries/TransientStateLibrary.sol";
 import {MedusaFixture} from "./MedusaFixture.sol";
@@ -26,10 +27,12 @@ contract MedusaHandler is MedusaFixture {
 
     constructor() {
         setUp();
-        _activate();
         book = new FollowerBook(token0, token1, address(escrow));
+        escrow.setFollowerRecipient(address(book), 1000);
         token0.approve(address(book), type(uint256).max);
-        token1.approve(address(book), type(uint256).max);
+        bookDeposited0 = 1_000e6;
+        book.deposit(bookDeposited0, 0);
+        _activate();
         total0 = token0.totalSupply();
         total1 = token1.totalSupply();
     }
@@ -37,10 +40,12 @@ contract MedusaHandler is MedusaFixture {
     function fuzzSwap(uint256 seed) external {
         (ServiceAccounting.Clock memory clock,) = hook.getClock();
         if (clock.isSealed) return;
-        (, int24 current,,) = core.getSlot0(key.toId());
         int24 target = int24(int256(seed % 601) - 300);
-        if (target == current) return;
-        _swap(target < current, target);
+        (uint160 price,,,) = core.getSlot0(key.toId());
+        uint160 targetPrice = TickMath.getSqrtPriceAtTick(target);
+        // Slot0.tick can be one below the exact boundary reached on a downward swap.
+        if (targetPrice == price) return;
+        _swap(targetPrice < price, target);
     }
 
     function fuzzRepair() external {
@@ -84,16 +89,14 @@ contract MedusaHandler is MedusaFixture {
         vault.collectFees();
     }
 
-    function fuzzFollowerDeposit(uint256 seed) external {
-        (ServiceAccounting.Clock memory clock,) = hook.getClock();
-        if (clock.isSealed) return;
-        uint256 amount = seed % 1e15 + 1;
-        book.deposit(amount, amount);
-        bookDeposited0 += amount;
-        bookDeposited1 += amount;
+    function fuzzFollowerRedeem(uint256 seed) external {
+        if (!escrow.isTerminal()) return;
+        uint256 shares = book.shareBalance(address(this));
+        if (shares != 0) book.redeem(seed % shares + 1);
     }
 
     function fuzzFollowerTransfer(uint256 seed) external {
+        if (escrow.isTerminal()) return;
         uint256 shares = book.shareBalance(address(this));
         if (shares == 0) return;
         uint256 amount = shares / 2 + 1;
@@ -116,7 +119,8 @@ contract MedusaHandler is MedusaFixture {
             if (sealedData == bytes32(0)) sealedData = data;
             else if (data != sealedData) return false;
         }
-        uint256 outstanding = escrow.claimable(BUYER) + escrow.claimable(PAYEE) + escrow.claimable(PLATFORM);
+        uint256 outstanding = escrow.claimable(BUYER) + escrow.claimable(PAYEE) + escrow.claimable(PLATFORM)
+            + escrow.claimable(address(book));
         if (escrow.totalClaimed() + outstanding > BUDGET) return false;
         if (escrow.isTerminal() && escrow.totalClaimed() + outstanding != BUDGET) return false;
         if (token0.balanceOf(address(escrow)) + escrow.totalClaimed() != BUDGET) return false;

@@ -10,6 +10,7 @@ import {PositionRegistry} from "../../src/libraries/PositionRegistry.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
 import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
 
 contract StackHandler is VaultFixture {
@@ -33,10 +34,12 @@ contract StackHandler is VaultFixture {
     function swap(uint256 seed) external {
         (ServiceAccounting.Clock memory clock,) = hook.getClock();
         if (clock.isSealed) return;
-        (, int24 current,,) = core.getSlot0(key.toId());
         int24 target = int24(int256(seed % 601) - 300);
-        if (target == current) return;
-        _swap(target < current, target);
+        (uint160 price,,,) = core.getSlot0(key.toId());
+        uint160 targetPrice = TickMath.getSqrtPriceAtTick(target);
+        // Slot0.tick can be one below the exact boundary reached on a downward swap.
+        if (targetPrice == price) return;
+        _swap(targetPrice < price, target);
         ++successes[0];
         check();
     }
@@ -180,6 +183,15 @@ contract StackInvariantTest is StdInvariant, Test {
 
     function afterInvariant() public {
         handler.finish();
+    }
+
+    function test_RepeatedTargetAtDownwardTickBoundarySkipsOnlyTheEqualPrice() public {
+        handler.swap(516); // tick +216
+        handler.swap(300); // down to the price at tick zero
+        handler.swap(300);
+        assertEq(handler.successes(0), 2);
+        handler.swap(301);
+        assertEq(handler.successes(0), 3);
     }
 
     function test_HandlerActionsAreReachable() public {

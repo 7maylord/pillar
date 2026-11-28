@@ -9,8 +9,7 @@ import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {PillarHook} from "./PillarHook.sol";
 import {PillarVault} from "./PillarVault.sol";
 import {ServiceEscrow} from "./ServiceEscrow.sol";
-import {CuratorRegistry} from "./CuratorRegistry.sol";
-import {FollowerBook} from "./FollowerBook.sol";
+import {Policy} from "./libraries/Policy.sol";
 import {MandateTerms} from "./interfaces/IPillar.sol";
 
 /// @notice Long-lived CREATE2 factory for Pillar mandate stacks.
@@ -24,6 +23,9 @@ contract PillarFactory {
     uint64 private constant MIN_DURATION = 60;
     uint64 private constant MAX_DURATION = 2_592_000;
 
+    // Written only at construction. Component order matches createMandate.
+    IPoolManager public poolManager;
+    bytes32[5] public approvedCreationCodeHashes;
     uint256 public mandateCount;
     mapping(uint256 => Mandate) public mandates;
 
@@ -39,6 +41,16 @@ contract PillarFactory {
 
     error InvalidMandate();
     error SaltMismatch();
+    error UnapprovedComponent(uint256 index);
+
+    constructor(IPoolManager poolManager_, bytes32[5] memory approvedHashes) {
+        if (address(poolManager_).code.length == 0) revert InvalidMandate();
+        for (uint256 i; i < approvedHashes.length; ++i) {
+            if (approvedHashes[i] == bytes32(0) || approvedHashes[i] == keccak256("")) revert UnapprovedComponent(i);
+        }
+        poolManager = poolManager_;
+        approvedCreationCodeHashes = approvedHashes;
+    }
 
     event MandateCreated(
         uint256 indexed mandateId,
@@ -53,22 +65,39 @@ contract PillarFactory {
         bytes32 policyHash
     );
 
-    /// @notice Create a complete mandate stack. `initCodes` order:
+    /// @notice Create a complete mandate stack using approved creation bytecode without constructor arguments. Order:
     /// [hook, vault, escrow, registry, followerBook]. `salts` order matches.
     function createMandate(
-        bytes[5] calldata initCodes,
+        bytes[5] calldata creationCodes,
         bytes32[5] calldata salts,
         PoolKey calldata key,
         uint160 price,
         MandateTerms calldata terms,
-        uint16 followerBps
+        uint16 followerBps,
+        Policy.Config calldata policy
     ) external returns (address hookAddress, address vaultAddress, address escrowAddress) {
         if (
             terms.manager == address(0) || terms.buyer == address(0) || terms.paymentToken.code.length == 0
                 || terms.durationSeconds < MIN_DURATION || terms.durationSeconds > MAX_DURATION || terms.budget == 0
                 || terms.metricVersion == bytes32(0)
         ) revert InvalidMandate();
-        if (address(key.hooks) != _predict(initCodes[0], salts[0])) revert SaltMismatch();
+        for (uint256 i; i < creationCodes.length; ++i) {
+            if (keccak256(creationCodes[i]) != approvedCreationCodeHashes[i]) revert UnapprovedComponent(i);
+        }
+        PillarHook.Config memory config = PillarHook.Config(
+            key.currency0,
+            key.currency1,
+            key.fee,
+            key.tickSpacing,
+            price,
+            terms.target0NetInput,
+            terms.target1NetInput,
+            terms.maxPriceMoveBps,
+            terms.durationSeconds
+        );
+        bytes memory hookInit = bytes.concat(creationCodes[0], abi.encode(poolManager, address(this), config));
+        if (address(key.hooks) != _predict(hookInit, salts[0])) revert SaltMismatch();
+        if (PoolId.unwrap(terms.poolId) != PoolId.unwrap(key.toId())) revert InvalidMandate();
         if (uint160(address(key.hooks)) & Hooks.ALL_HOOK_MASK != REQUIRED_FLAGS) revert InvalidMandate();
         if (Currency.unwrap(key.currency0) >= Currency.unwrap(key.currency1)) revert InvalidMandate();
         if (
@@ -78,35 +107,24 @@ contract PillarFactory {
         }
 
         uint256 mandateId = ++mandateCount;
-        hookAddress = _create(initCodes[0], salts[0]);
-        vaultAddress = _create(initCodes[1], salts[1]);
-        escrowAddress = _create(initCodes[2], salts[2]);
-        address registryAddress = _create(initCodes[3], salts[3]);
-        address followerAddress = _create(initCodes[4], salts[4]);
+        hookAddress = _create(hookInit, salts[0]);
+        vaultAddress = _create(
+            bytes.concat(creationCodes[1], abi.encode(poolManager, hookAddress, terms.manager, address(this), policy)),
+            salts[1]
+        );
+        escrowAddress = _create(
+            bytes.concat(creationCodes[2], abi.encode(terms, hookAddress, vaultAddress, address(this))), salts[2]
+        );
+        address registryAddress = _create(bytes.concat(creationCodes[3], abi.encode(escrowAddress)), salts[3]);
+        address followerAddress =
+            _create(bytes.concat(creationCodes[4], abi.encode(key.currency0, key.currency1, escrowAddress)), salts[4]);
 
         PillarHook hook = PillarHook(hookAddress);
         PillarVault vault = PillarVault(vaultAddress);
         ServiceEscrow escrow = ServiceEscrow(escrowAddress);
-        CuratorRegistry registry = CuratorRegistry(registryAddress);
-        FollowerBook follower = FollowerBook(followerAddress);
-
-        if (
-            hook.bootstrapper() != address(this) || vault.bootstrapper() != address(this)
-                || address(hook) != address(key.hooks) || address(hook.poolManager()) == address(0)
-                || PoolId.unwrap(terms.poolId) != PoolId.unwrap(key.toId())
-        ) revert InvalidMandate();
-        if (
-            escrow.hook() != hookAddress || escrow.vault() != vaultAddress || terms.manager != escrow.getTerms().manager
-        ) {
-            revert InvalidMandate();
-        }
-        if (registry.recorder() != escrowAddress || address(follower.escrow()) != escrowAddress) {
-            revert InvalidMandate();
-        }
-
         hook.bind(vaultAddress, escrowAddress);
         vault.bindEscrow(escrowAddress);
-        IPoolManager(address(hook.poolManager())).initialize(key, price);
+        poolManager.initialize(key, price);
         escrow.setRegistry(registryAddress);
         escrow.setFollowerRecipient(followerAddress, followerBps);
 

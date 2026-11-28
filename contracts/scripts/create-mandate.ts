@@ -3,6 +3,7 @@ import {resolve} from 'node:path';
 import {createPublicClient,createWalletClient,http,parseEventLogs,type Address,type Hex} from '../../backend/vendor/viem.ts';
 import {privateKeyToAccount} from '../../backend/vendor/viem-accounts.ts';
 import {PillarFactoryAbi} from '../../backend/abi/index.ts';
+import {factoryRelease,verifyFactory} from '../../backend/src/chain/factory-release.ts';
 import {REPO_ROOT} from './paths.ts';
 
 const RPC=process.env.RPC_HTTP_URL??'https://unichain-sepolia-rpc.publicnode.com';
@@ -16,16 +17,20 @@ const wallet=createWalletClient({account,chain,transport:http(RPC)});
 
 const factoryRecord=JSON.parse(await readFile(resolve(REPO_ROOT,'deployments',`factory-${CHAIN_ID}.json`),'utf8'));
 const factory=factoryRecord.address as Address;
+if(await publicClient.getChainId()!==CHAIN_ID||factoryRecord.chainId!==CHAIN_ID)throw new Error('Factory and RPC must match CHAIN_ID');
+if(!factoryRecord.poolManager)throw new Error('Legacy factory record. Use a factory with verified component approvals');
+await verifyFactory(publicClient,factory,CHAIN_ID,factoryRecord.poolManager,factoryRelease());
 const input=JSON.parse(process.env.MANDATE_JSON??'{}');
-if(!input.initCodes||!input.salts||!input.key||!input.terms)throw new Error('MANDATE_JSON must contain initCodes, salts, key, terms');
+if(!input.creationCodes||!input.salts||!input.key||!input.terms||!input.policy||input.price==null||input.followerBps==null)throw new Error('Use the current /factory/build response as MANDATE_JSON');
 
 const {request}=await publicClient.simulateContract({account,address:factory,abi:PillarFactoryAbi as any,
-  functionName:'createMandate',args:[input.initCodes,input.salts,input.key,BigInt(input.price??'79228162514264337593543950336'),input.terms,1000]});
+  functionName:'createMandate',args:[input.creationCodes,input.salts,input.key,BigInt(input.price),input.terms,input.followerBps,input.policy]});
 const hash=await wallet.writeContract(request);
 const r=await publicClient.waitForTransactionReceipt({hash});
 if(r.status!=='success')throw new Error('createMandate failed');
 const parsed=parseEventLogs({abi:PillarFactoryAbi as any,logs:r.logs}) as any[];
-const created=parsed.find(log=>log.eventName==='MandateCreated');
+const created=parsed.find(log=>log.eventName==='MandateCreated'&&log.address.toLowerCase()===factory.toLowerCase());
+if(!created)throw new Error(`Missing MandateCreated receipt from the configured factory for ${hash}`);
 const mandate=created?.args as any;
 const out=resolve(REPO_ROOT,'deployments',`mandate-${CHAIN_ID}-${mandate?.mandateId??Date.now()}.json`);
 await writeFile(out,JSON.stringify({chainId:CHAIN_ID,factory,transactionHash:hash,mandate:mandate?Object.fromEntries(Object.entries(mandate).map(([k,v])=>[k,String(v)])):null},null,2)+'\n');

@@ -4,33 +4,40 @@ pragma solidity 0.8.26;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+import {MandateTerms} from "./interfaces/IPillar.sol";
 import {CuratorRegistry} from "./CuratorRegistry.sol";
-import {MandateTerms, IPillarHook, IServiceEscrowBinding} from "./interfaces/IPillar.sol";
-import {ServiceAccounting} from "./libraries/ServiceAccounting.sol";
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ServiceEscrow} from "./ServiceEscrow.sol";
 
 /// @notice Pro-rata follow shares over one Pillar mandate.
-/// Shares carry a virtual offset against first-depositor inflation. The book
-/// holds its own assets, so manager capital in the vault cannot impair claims.
-/// Yield is the follower share of measured service payment from the escrow.
-contract FollowerBook {
+/// One raw payment-token unit buys one share before service begins. Shares carry
+/// the entire mandate's yield right until ownership freezes at settlement.
+contract FollowerBook is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
-    uint256 private constant SHARE_OFFSET = 1_000_000;
-    uint256 private constant BASE_CAPACITY = 10_000e18;
-    uint256 private constant CAPACITY_PER_QUALIFIED_SECOND = 10e18;
+    uint256 private immutable unit;
     IERC20 public immutable token0;
     IERC20 public immutable token1;
-    IServiceEscrowBinding public immutable escrow;
+    ServiceEscrow public immutable escrow;
+    IERC20 public immutable payment;
 
     uint256 public totalShares;
     mapping(address => uint256) public shareBalance;
     uint256 public idle0;
     uint256 public idle1;
     uint256 public pendingYield;
+    bool public yieldPulled;
+    uint256 private redeemedAfterSettlement;
+    mapping(address => uint256) private redeemedBy;
+    mapping(address => bool) public yieldClaimed;
+    uint256 private claimedShares;
 
     error InvalidShares();
     error ServiceAssetsLocked();
     error StillActive();
+    error EnrollmentClosed();
+    error UnsupportedTransfer();
     error CapacityExceeded(uint256 requested, uint256 allowed);
 
     event Transfer(address indexed from, address indexed to, uint256 shares);
@@ -45,83 +52,133 @@ contract FollowerBook {
         }
         token0 = token0_;
         token1 = token1_;
-        escrow = IServiceEscrowBinding(escrow_);
+        escrow = ServiceEscrow(escrow_);
+        MandateTerms memory terms = escrow.getTerms();
+        // The book can distribute only the follower split. Other allocations need their own beneficiary.
+        if (
+            terms.buyer == address(this) || terms.managerRecipient == address(this)
+                || terms.platformRecipient == address(this)
+        ) {
+            revert InvalidShares();
+        }
+        payment = IERC20(terms.paymentToken);
+        if ((payment != token0 && payment != token1) || token0 == token1) revert InvalidShares();
+        // Leave room for capacity growth across the registry's uint64 seconds domain.
+        uint8 decimals = IERC20Metadata(address(payment)).decimals();
+        if (decimals > 56) revert InvalidShares();
+        unit = 10 ** uint256(decimals);
     }
 
     /// @notice Maximum follower assets, growing with the manager's verified qualified seconds.
     function capacity() public view returns (uint256) {
-        address registry_ = escrow.registry();
-        if (registry_ == address(0)) return BASE_CAPACITY;
+        address registry_ = address(escrow.registry());
+        if (registry_ == address(0)) return 10_000 * unit;
         address manager = escrow.getTerms().manager;
         uint256 count = CuratorRegistry(registry_).count(manager);
-        if (count == 0) return BASE_CAPACITY;
+        if (count == 0) return 10_000 * unit;
         CuratorRegistry.Record memory last = CuratorRegistry(registry_).at(manager, count - 1);
-        return BASE_CAPACITY + uint256(last.qualifiedSeconds) * CAPACITY_PER_QUALIFIED_SECOND;
+        return (10_000 + uint256(last.qualifiedSeconds) * 10) * unit;
     }
 
-    function deposit(uint256 amount0, uint256 amount1) external returns (uint256 shares) {
-        uint256 assets = amount0 + amount1;
-        if (assets == 0) revert InvalidShares();
+    function deposit(uint256 amount0, uint256 amount1) external nonReentrant returns (uint256 shares) {
+        if (
+            escrow.state() >= ServiceEscrow.State.Active || escrow.followerRecipient() != address(this)
+                || escrow.followerBps() == 0 || block.timestamp > escrow.getTerms().activationDeadline
+        ) revert EnrollmentClosed();
+        shares = payment == token0 ? amount0 : amount1;
+        if (shares == 0 || (payment == token0 ? amount1 : amount0) != 0) revert InvalidShares();
         uint256 allowed = capacity();
-        if (idle0 + idle1 + assets > allowed) revert CapacityExceeded(idle0 + idle1 + assets, allowed);
-        uint256 supply = totalShares;
-        shares = supply == 0 ? assets : Math.mulDiv(assets, supply + SHARE_OFFSET, idle0 + idle1 + 1);
+        if (shares > allowed - totalShares) revert CapacityExceeded(shares, allowed - totalShares);
+        uint256 beforeBook = payment.balanceOf(address(this));
+        uint256 beforeSender = payment.balanceOf(msg.sender);
+        payment.safeTransferFrom(msg.sender, address(this), shares);
+        if (
+            payment.balanceOf(address(this)) != beforeBook + shares
+                || payment.balanceOf(msg.sender) != beforeSender - shares
+        ) revert UnsupportedTransfer();
+        if (escrow.state() >= ServiceEscrow.State.Active) revert EnrollmentClosed();
         totalShares += shares;
         shareBalance[msg.sender] += shares;
-        if (amount0 != 0) token0.safeTransferFrom(msg.sender, address(this), amount0);
-        if (amount1 != 0) token1.safeTransferFrom(msg.sender, address(this), amount1);
         idle0 += amount0;
         idle1 += amount1;
         emit Deposited(msg.sender, shares, amount0, amount1);
     }
 
-    function redeem(uint256 shares) external returns (uint256 amount0, uint256 amount1) {
-        (ServiceAccounting.Clock memory clock,) = IPillarHook(escrow.hook()).getClock();
-        if (clock.started && !clock.isSealed) revert ServiceAssetsLocked();
-        uint256 supply = totalShares;
+    function redeem(uint256 shares) external nonReentrant returns (uint256 amount0, uint256 amount1) {
+        ServiceEscrow.State state = escrow.state();
+        if (state == ServiceEscrow.State.Active) revert ServiceAssetsLocked();
         if (shares == 0 || shares > shareBalance[msg.sender]) revert InvalidShares();
-        amount0 = Math.mulDiv(shares, idle0, supply + SHARE_OFFSET);
-        amount1 = Math.mulDiv(shares, idle1, supply + SHARE_OFFSET);
-        if (shares == supply) {
-            amount0 = idle0;
-            amount1 = idle1;
+        if (state > ServiceEscrow.State.Active) {
+            redeemedAfterSettlement += shares;
+            redeemedBy[msg.sender] += shares;
         }
+        if (payment == token0) amount0 = shares;
+        else amount1 = shares;
         shareBalance[msg.sender] -= shares;
         totalShares -= shares;
         idle0 -= amount0;
         idle1 -= amount1;
-        if (amount0 != 0) token0.safeTransfer(msg.sender, amount0);
-        if (amount1 != 0) token1.safeTransfer(msg.sender, amount1);
+        _pay(msg.sender, shares);
         emit Redeemed(msg.sender, shares, amount0, amount1);
     }
 
-    function transferShares(address recipient, uint256 shares) external {
-        if (recipient == address(0) || shareBalance[msg.sender] < shares) revert InvalidShares();
+    function transferShares(address recipient, uint256 shares) external nonReentrant {
+        if (
+            escrow.isTerminal() || recipient == address(0) || recipient == address(this)
+                || shareBalance[msg.sender] < shares
+        ) revert InvalidShares();
         shareBalance[msg.sender] -= shares;
         shareBalance[recipient] += shares;
         emit Transfer(msg.sender, recipient, shares);
     }
 
     /// @notice Pull the follower share of settled service payment into the book.
-    function pullYield() external {
-        MandateTerms memory terms = escrow.getTerms();
-        IERC20 payment = IERC20(terms.paymentToken);
-        uint256 beforeBalance = payment.balanceOf(address(this));
+    function pullYield() external nonReentrant {
+        _pullYield();
+    }
+
+    function _pullYield() private {
+        if (yieldPulled) return;
+        if (!escrow.isTerminal() || escrow.followerRecipient() != address(this)) revert StillActive();
         escrow.claimFor(address(this));
-        uint256 received = payment.balanceOf(address(this)) - beforeBalance;
-        if (received == 0) revert StillActive();
-        pendingYield += received;
-        emit YieldPulled(received);
+        // The escrow records this even when a third party initiated the payment.
+        pendingYield = escrow.finalFollowerPayment();
+        yieldPulled = true;
+        emit YieldPulled(pendingYield);
     }
 
     function claimYield() external {
-        uint256 supply = totalShares;
-        uint256 shares = shareBalance[msg.sender];
-        if (supply == 0 || shares == 0 || pendingYield == 0) revert InvalidShares();
-        uint256 amount = Math.mulDiv(shares, pendingYield, supply);
+        claimYieldFor(msg.sender);
+    }
+
+    function claimYieldFor(address holder) public nonReentrant {
+        _pullYield();
+        uint256 shares = shareBalance[holder] + redeemedBy[holder];
+        if (shares == 0 || yieldClaimed[holder]) revert InvalidShares();
+        uint256 amount = Math.mulDiv(shares, escrow.finalFollowerPayment(), totalShares + redeemedAfterSettlement);
+        yieldClaimed[holder] = true;
+        claimedShares += shares;
         pendingYield -= amount;
-        MandateTerms memory terms = escrow.getTerms();
-        IERC20(terms.paymentToken).safeTransfer(msg.sender, amount);
-        emit YieldPaid(msg.sender, amount);
+        if (amount != 0) _pay(holder, amount);
+        emit YieldPaid(holder, amount);
+    }
+
+    /// @notice Return the unused split (empty book) or integer rounding dust to the manager.
+    function returnRemainder() external nonReentrant {
+        _pullYield();
+        if (claimedShares != totalShares + redeemedAfterSettlement) revert InvalidShares();
+        uint256 amount = pendingYield;
+        pendingYield = 0;
+        if (amount != 0) _pay(escrow.getTerms().managerRecipient, amount);
+    }
+
+    function _pay(address recipient, uint256 amount) private {
+        uint256 beforeBook = payment.balanceOf(address(this));
+        uint256 beforeRecipient = payment.balanceOf(recipient);
+        payment.safeTransfer(recipient, amount);
+        if (
+            payment.balanceOf(address(this)) != beforeBook - amount
+                || payment.balanceOf(recipient) != beforeRecipient + amount
+        ) revert UnsupportedTransfer();
     }
 }

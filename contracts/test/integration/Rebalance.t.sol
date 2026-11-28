@@ -6,6 +6,7 @@ import {PillarVault} from "../../src/PillarVault.sol";
 import {Policy} from "../../src/libraries/Policy.sol";
 import {PillarHook} from "../../src/PillarHook.sol";
 import {ServiceEscrow} from "../../src/ServiceEscrow.sol";
+import {FollowerBook} from "../../src/FollowerBook.sol";
 import {ServiceAccounting} from "../../src/libraries/ServiceAccounting.sol";
 import {PositionRegistry} from "../../src/libraries/PositionRegistry.sol";
 import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
@@ -90,6 +91,12 @@ contract RebalanceTest is VaultFixture {
     }
 
     function test_T22_OperatorRepairsShortfallAndExactServiceVector() public {
+        FollowerBook book = new FollowerBook(token0, token1, address(escrow));
+        escrow.setFollowerRecipient(address(book), 1000);
+        address alice = address(0xa11ce);
+        address bob = address(0xb0b2);
+        _follow(book, alice, 6_000e6);
+        _follow(book, bob, 4_000e6);
         _activate();
         vault.setOperator(OPERATOR);
         vm.warp(1600);
@@ -121,6 +128,31 @@ contract RebalanceTest is VaultFixture {
         assertEq(result.managerPayment, 9500e6);
         assertEq(result.platformFee, 500e6);
         assertEq(result.buyerRefund, 2000e6);
+        escrow.claimFor(BUYER);
+        escrow.claimFor(PLATFORM);
+        escrow.claimFor(PAYEE);
+        book.claimYieldFor(alice);
+        book.claimYieldFor(bob);
+        assertEq(token0.balanceOf(BUYER), 2_000e6);
+        assertEq(token0.balanceOf(PLATFORM), 500e6);
+        assertEq(token0.balanceOf(PAYEE), 8_550e6);
+        assertEq(token0.balanceOf(alice), 570e6);
+        assertEq(token0.balanceOf(bob), 380e6);
+        vm.prank(alice);
+        book.redeem(6_000e6);
+        vm.prank(bob);
+        book.redeem(4_000e6);
+        assertEq(token0.balanceOf(alice), 6_570e6);
+        assertEq(token0.balanceOf(bob), 4_380e6);
+        assertEq(token0.balanceOf(address(book)), 0);
+    }
+
+    function _follow(FollowerBook book, address holder, uint256 amount) private {
+        token0.mint(holder, amount);
+        vm.startPrank(holder);
+        token0.approve(address(book), amount);
+        book.deposit(amount, 0);
+        vm.stopPrank();
     }
 
     function test_T22_ThreeOldPositionsReplacedBeforeThreeTargetsAdded() public {

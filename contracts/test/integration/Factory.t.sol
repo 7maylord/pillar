@@ -30,40 +30,44 @@ contract FactoryTest is Test {
     AccountingToken token0;
     AccountingToken token1;
 
+    function _codes() private pure returns (bytes[5] memory) {
+        return [
+            type(PillarHook).creationCode,
+            type(PillarVault).creationCode,
+            type(ServiceEscrow).creationCode,
+            type(CuratorRegistry).creationCode,
+            type(FollowerBook).creationCode
+        ];
+    }
+
     function setUp() public {
         vm.warp(1000);
         core = IPoolManager(address(new PoolManager(address(this))));
         AccountingToken a = new AccountingToken();
         AccountingToken b = new AccountingToken();
         (token0, token1) = address(a) < address(b) ? (a, b) : (b, a);
-        factory = new PillarFactory();
+        bytes[5] memory codes = _codes();
+        bytes32[5] memory hashes;
+        for (uint256 i; i < 5; ++i) {
+            hashes[i] = keccak256(codes[i]);
+        }
+        factory = new PillarFactory(core, hashes);
     }
 
-    function _create(uint64 duration, uint256 budget) internal returns (PillarFactory.Mandate memory mandate) {
+    struct Request {
+        PoolKey key;
+        Policy.Config policy;
+        MandateTerms terms;
+        bytes32[5] salts;
+    }
+
+    function _request(uint64 duration, uint256 budget) internal view returns (Request memory req) {
         PillarHook.Config memory config = PillarHook.Config(
             Currency.wrap(address(token0)), Currency.wrap(address(token1)), 3000, 60, PRICE, 1e15, 1e15, 100, duration
         );
         PoolKey memory key = PoolKey(config.currency0, config.currency1, 3000, 60, IHooks(address(0)));
-        (, bytes32 hookSalt) = HookMiner.find(
+        (address hook, bytes32 hookSalt) = HookMiner.find(
             address(factory), FLAGS, type(PillarHook).creationCode, abi.encode(core, address(factory), config)
-        );
-        address hook = address(
-            uint160(
-                uint256(
-                    keccak256(
-                        abi.encodePacked(
-                            bytes1(0xff),
-                            address(factory),
-                            hookSalt,
-                            keccak256(
-                                abi.encodePacked(
-                                    type(PillarHook).creationCode, abi.encode(core, address(factory), config)
-                                )
-                            )
-                        )
-                    )
-                )
-            )
         );
         key.hooks = IHooks(hook);
         PoolId poolId = key.toId();
@@ -97,39 +101,17 @@ contract FactoryTest is Test {
             poolId
         );
 
-        bytes memory hookInit =
-            abi.encodePacked(type(PillarHook).creationCode, abi.encode(core, address(factory), config));
-        bytes memory vaultInit = abi.encodePacked(
-            type(PillarVault).creationCode, abi.encode(core, hook, address(this), address(factory), policy)
+        req = Request(
+            key,
+            policy,
+            terms,
+            [hookSalt, keccak256("VAULT"), keccak256("ESCROW"), keccak256("REGISTRY"), keccak256("FOLLOWER")]
         );
-        bytes memory escrowInit = abi.encodePacked(
-            type(ServiceEscrow).creationCode,
-            abi.encode(terms, hook, address(uint160(uint256(keccak256("vault")))), address(factory))
-        );
-        // Recompute real preimages with CREATE2 addresses for vault/escrow.
-        bytes32 vaultSalt = keccak256("VAULT");
-        address vault = address(
-            uint160(
-                uint256(keccak256(abi.encodePacked(bytes1(0xff), address(factory), vaultSalt, keccak256(vaultInit))))
-            )
-        );
-        bytes32 escrowSalt = keccak256("ESCROW");
-        escrowInit =
-            abi.encodePacked(type(ServiceEscrow).creationCode, abi.encode(terms, hook, vault, address(factory)));
-        address escrow = address(
-            uint160(
-                uint256(keccak256(abi.encodePacked(bytes1(0xff), address(factory), escrowSalt, keccak256(escrowInit))))
-            )
-        );
-        bytes32 registrySalt = keccak256("REGISTRY");
-        bytes memory registryInit = abi.encodePacked(type(CuratorRegistry).creationCode, abi.encode(escrow));
-        bytes32 followerSalt = keccak256("FOLLOWER");
-        bytes memory followerInit =
-            abi.encodePacked(type(FollowerBook).creationCode, abi.encode(token0, token1, escrow));
+    }
 
-        bytes[5] memory inits = [hookInit, vaultInit, escrowInit, registryInit, followerInit];
-        bytes32[5] memory salts = [hookSalt, vaultSalt, escrowSalt, registrySalt, followerSalt];
-        factory.createMandate(inits, salts, key, PRICE, terms, 1000);
+    function _create(uint64 duration, uint256 budget) internal returns (PillarFactory.Mandate memory) {
+        Request memory req = _request(duration, budget);
+        factory.createMandate(_codes(), req.salts, req.key, PRICE, req.terms, 1000, req.policy);
         (address h, address v, address e, address r, address f, address mgr, bytes32 pid) =
             factory.mandates(factory.mandateCount());
         return
@@ -142,6 +124,10 @@ contract FactoryTest is Test {
         PillarFactory.Mandate memory first = _create(3600, 12000e6);
         PillarFactory.Mandate memory second = _create(7200, 24000e6);
         assertEq(factory.mandateCount(), 2);
+        assertEq(address(PillarHook(first.hook).poolManager()), address(core));
+        assertEq(address(PillarVault(first.vault).poolManager()), address(core));
+        assertEq(address(FollowerBook(first.followerBook).token0()), address(token0));
+        assertEq(address(FollowerBook(first.followerBook).token1()), address(token1));
         assertNotEq(first.hook, second.hook);
         assertNotEq(first.vault, second.vault);
         assertNotEq(first.escrow, second.escrow);
@@ -160,51 +146,35 @@ contract FactoryTest is Test {
     }
 
     function test_FactoryRejectsWrongSalt() public {
-        PillarHook.Config memory config = PillarHook.Config(
-            Currency.wrap(address(token0)), Currency.wrap(address(token1)), 3000, 60, PRICE, 1e15, 1e15, 100, 3600
-        );
-        (, bytes32 hookSalt) = HookMiner.find(
-            address(factory), FLAGS, type(PillarHook).creationCode, abi.encode(core, address(factory), config)
-        );
-        address hook = address(
-            uint160(
-                uint256(
-                    keccak256(
-                        abi.encodePacked(
-                            bytes1(0xff),
-                            address(factory),
-                            hookSalt,
-                            keccak256(
-                                abi.encodePacked(
-                                    type(PillarHook).creationCode, abi.encode(core, address(factory), config)
-                                )
-                            )
-                        )
-                    )
-                )
-            )
-        );
-        PoolKey memory key = PoolKey(config.currency0, config.currency1, 3000, 60, IHooks(hook));
-        MandateTerms memory terms = MandateTerms(
-            address(this),
-            address(this),
-            address(this),
-            address(0xbeef),
-            address(token0),
-            12000e6,
-            3600,
-            uint64(block.timestamp + 3600),
-            1e15,
-            1e15,
-            100,
-            500,
-            keccak256("POOL_RELATIVE_NET_INPUT_V1"),
-            key.toId()
-        );
-        bytes[5] memory inits;
-        bytes32[5] memory salts;
-        salts[0] = keccak256("WRONG");
+        Request memory req = _request(3600, 12000e6);
+        req.salts[0] = keccak256("WRONG");
+        bytes[5] memory codes = _codes();
         vm.expectRevert(PillarFactory.SaltMismatch.selector);
-        factory.createMandate(inits, salts, key, PRICE, terms, 1000);
+        factory.createMandate(codes, req.salts, req.key, PRICE, req.terms, 1000, req.policy);
+    }
+
+    function test_OnlyApprovedCreationCodeCanRegisterAtEverySlot() public {
+        Request memory req = _request(3600, 12000e6);
+        bytes[5] memory codes = _codes();
+        for (uint256 i; i < codes.length; ++i) {
+            bytes memory approved = codes[i];
+            assertEq(factory.approvedCreationCodeHashes(i), keccak256(approved));
+            codes[i] = bytes.concat(approved, hex"00");
+            vm.expectRevert(abi.encodeWithSelector(PillarFactory.UnapprovedComponent.selector, i));
+            factory.createMandate(codes, req.salts, req.key, PRICE, req.terms, 1000, req.policy);
+            assertEq(factory.mandateCount(), 0);
+            assertEq(address(req.key.hooks).code.length, 0);
+            codes[i] = approved;
+        }
+    }
+
+    function test_RejectedBindingDoesNotLeavePartialStack() public {
+        Request memory req = _request(3600, 12000e6);
+        req.policy.approvedPool = PoolId.wrap(bytes32(0));
+        bytes[5] memory codes = _codes();
+        vm.expectRevert(PillarFactory.InvalidMandate.selector);
+        factory.createMandate(codes, req.salts, req.key, PRICE, req.terms, 1000, req.policy);
+        assertEq(address(req.key.hooks).code.length, 0);
+        assertEq(factory.mandateCount(), 0);
     }
 }

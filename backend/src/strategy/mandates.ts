@@ -1,9 +1,10 @@
+import {randomBytes} from 'node:crypto';
 import {
   concat,encodeDeployData,getCreate2Address,keccak256,padHex,toHex,
   type Abi,type Address,type Hex
 } from 'viem';
 import {
-  PillarHookAbi,PillarVaultAbi,ServiceEscrowAbi,CuratorRegistryAbi,FollowerBookAbi,PillarFactoryAbi
+  PillarHookAbi,PillarVaultAbi,ServiceEscrowAbi
 } from '../../abi/index.ts';
 
 export type MandateInput={
@@ -43,8 +44,9 @@ export function buildMandateCreation(input:MandateInput,bytecodes:{
   const hookInit=encodeDeployData({abi:PillarHookAbi as Abi,bytecode:bytecodes.hook,args:[input.poolManager,input.factory,config]});
   const initHash=keccak256(hookInit);
   let hookSalt:Hex='0x'+'00'.repeat(32) as Hex,hookAddress:Address=input.factory;
+  const saltBase=BigInt(toHex(randomBytes(24)))<<32n;
   for(let i=0;i<MAX_SALT_ATTEMPTS;i++){
-    const salt=padHex(toHex(i),{size:32});
+    const salt=padHex(toHex(saltBase+BigInt(i)),{size:32});
     const candidate=getCreate2Address({from:input.factory,salt,bytecodeHash:initHash});
     if((BigInt(candidate)&MASK)===FLAGS){hookSalt=salt;hookAddress=candidate;break;}
   }
@@ -62,13 +64,11 @@ export function buildMandateCreation(input:MandateInput,bytecodes:{
   const vaultInit=encodeDeployData({abi:PillarVaultAbi as Abi,bytecode:bytecodes.vault,args:[input.poolManager,hookAddress,input.manager,input.factory,policy]});
   const vaultAddress=getCreate2Address({from:input.factory,salt:padHex(keccak256(toHex('VAULT')),{size:32}),bytecodeHash:keccak256(vaultInit)});
   const escrowInit=encodeDeployData({abi:ServiceEscrowAbi as Abi,bytecode:bytecodes.escrow,args:[terms,hookAddress,vaultAddress,input.factory]});
-  const registryInit=encodeDeployData({abi:CuratorRegistryAbi as Abi,bytecode:bytecodes.registry,args:[getCreate2Address({from:input.factory,salt:padHex(keccak256(toHex('ESCROW')),{size:32}),bytecodeHash:keccak256(escrowInit)})]});
-  const followerInit=encodeDeployData({abi:FollowerBookAbi as Abi,bytecode:bytecodes.follower,args:[t0,t1,getCreate2Address({from:input.factory,salt:padHex(keccak256(toHex('ESCROW')),{size:32}),bytecodeHash:keccak256(escrowInit)})]});
+  const escrowAddress=getCreate2Address({from:input.factory,salt:keccak256(toHex('ESCROW')),bytecodeHash:keccak256(escrowInit)});
   return {
-    initCodes:[hookInit,vaultInit,escrowInit,registryInit,followerInit] as [Hex,Hex,Hex,Hex,Hex],
-    salts:[hookSalt,padHex(keccak256(toHex('VAULT')),{size:32}),padHex(keccak256(toHex('ESCROW')),{size:32}),
-      padHex(keccak256(toHex('REGISTRY')),{size:32}),padHex(keccak256(toHex('FOLLOWER')),{size:32})] as [Hex,Hex,Hex,Hex,Hex],
-    key,terms,expected:{hook:hookAddress,vault:vaultAddress,escrow:getCreate2Address({from:input.factory,salt:padHex(keccak256(toHex('ESCROW')),{size:32}),bytecodeHash:keccak256(escrowInit)})},
-    factoryAbi:PillarFactoryAbi
+    creationCodes:[bytecodes.hook,bytecodes.vault,bytecodes.escrow,bytecodes.registry,bytecodes.follower] as const,
+    salts:[hookSalt,keccak256(toHex('VAULT')),keccak256(toHex('ESCROW')),keccak256(toHex('REGISTRY')),keccak256(toHex('FOLLOWER'))] as const,
+    key,terms,policy,price:input.initialSqrtPriceX96,followerBps:input.followerBps,
+    expected:{hook:hookAddress,vault:vaultAddress,escrow:escrowAddress}
   };
 }

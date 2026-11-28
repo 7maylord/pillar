@@ -34,6 +34,7 @@ contract ServiceEscrow is ReentrancyGuard {
     CuratorRegistry public registry;
     address public followerRecipient;
     uint16 public followerBps;
+    uint256 public finalFollowerPayment;
 
     error InvalidTerms();
     error InvalidBinding();
@@ -84,7 +85,9 @@ contract ServiceEscrow is ReentrancyGuard {
     /// @notice Route part of the manager's service payment to follower shares.
     function setFollowerRecipient(address recipient, uint16 bps) external {
         if (msg.sender != terms.manager && msg.sender != bootstrapper) revert Unauthorized();
-        if (recipient == address(0) || bps > 1000) revert InvalidFollowerSplit();
+        if (recipient == address(0) || bps > 1000 || followerRecipient != address(0) || state != State.Unfunded) {
+            revert InvalidFollowerSplit();
+        }
         followerRecipient = recipient;
         followerBps = bps;
     }
@@ -173,6 +176,7 @@ contract ServiceEscrow is ReentrancyGuard {
         finalSettlement = result;
         totalFinalized = funded ? terms.budget : 0;
         uint256 followerPayment = result.managerPayment * followerBps / 10_000;
+        finalFollowerPayment = followerPayment;
         claimable[followerRecipient] += followerPayment;
         claimable[terms.managerRecipient] += result.managerPayment - followerPayment;
         claimable[terms.platformRecipient] += result.platformFee;

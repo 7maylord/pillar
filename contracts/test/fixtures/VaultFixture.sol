@@ -45,7 +45,7 @@ abstract contract VaultFixture is Test, IUnlockCallback {
     bytes probeReason;
     uint256 probeCount;
 
-    function setUp() public {
+    function setUp() public virtual {
         vm.warp(100);
         core = IPoolManager(address(new PoolManager(address(this))));
         AccountingToken a = new AccountingToken();
@@ -53,7 +53,7 @@ abstract contract VaultFixture is Test, IUnlockCallback {
         (token0, token1) = address(a) < address(b) ? (a, b) : (b, a);
         token0.mint(address(this), 1e30);
         token1.mint(address(this), 1e30);
-        _deploy();
+        _deploy(PAYEE, PLATFORM);
         swaps = new PoolSwapTest(core);
         token0.approve(address(vault), type(uint256).max);
         token1.approve(address(vault), type(uint256).max);
@@ -65,7 +65,7 @@ abstract contract VaultFixture is Test, IUnlockCallback {
         token0.approve(address(escrow), BUDGET);
     }
 
-    function _deploy() internal {
+    function _deploy(address managerPayee, address platformPayee) internal {
         PillarHook.Config memory config = PillarHook.Config(
             Currency.wrap(address(token0)), Currency.wrap(address(token1)), 3000, 60, PRICE, 1e15, 1e15, 100, 3600
         );
@@ -78,8 +78,8 @@ abstract contract VaultFixture is Test, IUnlockCallback {
         MandateTerms memory terms = MandateTerms(
             BUYER,
             address(this),
-            PAYEE,
-            PLATFORM,
+            managerPayee,
+            platformPayee,
             address(token0),
             BUDGET,
             3600,
