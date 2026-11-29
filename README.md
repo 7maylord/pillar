@@ -13,7 +13,7 @@ the whole system is deployed by one permanent factory — each new mandate is a
 transaction, not a redeploy.
 
 > **Live beta on Unichain Sepolia (chain 1301).** Create new mandates through
-> [factory `0x9a9d7544b8af57174cd2bfca7071934de33d6d45`](https://sepolia.uniscan.xyz/address/0x9a9d7544b8af57174cd2bfca7071934de33d6d45).
+> [factory `0xe94d5e08d9b819ff39582a0ae2a85131390026d2`](https://sepolia.uniscan.xyz/address/0xe94d5e08d9b819ff39582a0ae2a85131390026d2).
 > [Deployment receipt](https://sepolia.uniscan.xyz/tx/0x016777bbc03cb79686ad8afa019eb431a01f47bc30fbef2af7fe93a614523173) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
 
 ---

@@ -34,8 +34,10 @@ and restored by `../contracts/scripts/bootstrap-deps.sh`.
 book via CREATE2 in one transaction. The hook salt is mined off-chain so the
 address carries the `0x2fc0` permission flags; the factory verifies the salt,
 flags, bootstrapper bindings and pool binding on-chain before initializing the
-pool. See `../docs/TESTNET_DEPLOYMENT.md` for the live beta factory and a
-verified mandate created through this flow.
+pool. `createMandateCore` and `attachSupport` split the stack across two
+transactions so wallets on EIP-7825 chains do not reject the gas limit. See
+`../docs/TESTNET_DEPLOYMENT.md` for the live beta factory
+(`0xe94d5e08d9b819ff39582a0ae2a85131390026d2`) and verified mandates.
 
 ## Commands
 

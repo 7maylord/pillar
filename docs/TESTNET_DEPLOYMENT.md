@@ -4,7 +4,7 @@
 
 The factory in this source release pins one PoolManager and the five component creation-code hashes at deployment. It constructs all constructor arguments on chain. The deployment script verifies the runtime, PoolManager and hashes before writing the factory record. Run `pnpm contracts:build` before running the deployment tool or backend so both use the approved artifacts.
 
-The current Unichain Sepolia factory is `0x9a9d7544b8af57174cd2bfca7071934de33d6d45`. Its deployment succeeded in block 68,884,269 and used 1,204,159 gas. The release check read back the factory runtime, PoolManager and all five component approvals. [Public receipt](https://sepolia.uniscan.xyz/tx/0x016777bbc03cb79686ad8afa019eb431a01f47bc30fbef2af7fe93a614523173) · [Factory record](../deployments/factory-1301.json)
+The current Unichain Sepolia factory is `0xe94d5e08d9b819ff39582a0ae2a85131390026d2` (deployed in block 69,136,892). It adds staged creation (`createMandateCore` + `attachSupport`) so each wallet transaction stays under the EIP-7825 gas cap. The release check reads back the factory runtime, PoolManager and all five component approvals. [Public receipt](https://sepolia.uniscan.xyz/tx/0xabfd419196e7d09ebf40fa1dc4f9fe2d7291abe8572932bd0aed4aa51110f139) · [Factory record](../deployments/factory-1301.json)
 
 ### Historical beta deployments
 
