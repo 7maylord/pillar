@@ -11,6 +11,10 @@ import {short} from '../lib/format';
 const API=process.env.NEXT_PUBLIC_READ_API_URL??'http://127.0.0.1:3001';
 // Unichain Sepolia applies EIP-7825 to ordinary wallet transactions.
 const SEPOLIA_TRANSACTION_GAS_CAP=2n**24n;
+// Explicit wallet gas limits. The core deployment estimates near 11.5M; 15M is
+// safely below the EIP-7825 cap and prevents wallets from proposing a higher limit.
+const CORE_GAS_LIMIT=15_000_000n;
+const SUPPORT_GAS_LIMIT=3_000_000n;
 declare global{interface Window{ethereum?:{request(args:{method:string;params?:unknown[]}):Promise<unknown>}}}
 
 export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated}:{
@@ -50,11 +54,12 @@ export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated
       setStatus('Checking the gas needed to deploy the mandate core…');
       const wallet=createWalletClient({account:a,chain,transport:custom(window.ethereum!)});
       const limit=chainId===1301&&SEPOLIA_TRANSACTION_GAS_CAP<block.gasLimit?SEPOLIA_TRANSACTION_GAS_CAP:block.gasLimit;
-      const sendCapped=async(call:any,label:string)=>{
+      const sendCapped=async(call:any,label:string,gasLimit:bigint)=>{
         const gas=await publicClient.estimateContractGas(call);
-        if(gas>limit)throw new Error(`${label} needs ${gas.toLocaleString()} gas; the wallet limit is ${limit.toLocaleString()}.`);
-        const {request}=await publicClient.simulateContract({...call,gas:gas+(1024n*64n)<limit?gas+(1024n*64n):gas});
-        setStatus(`Confirm in your wallet: ${label} (${gas.toLocaleString()} gas).`);
+        if(gas>gasLimit)throw new Error(`${label} needs ${gas.toLocaleString()} gas; the fixed wallet limit is ${gasLimit.toLocaleString()}.`);
+        if(gasLimit>=limit)throw new Error(`${label} gas limit must remain below the chain cap of ${limit.toLocaleString()}.`);
+        const {request}=await publicClient.simulateContract({...call,gas:gasLimit});
+        setStatus(`Confirm in your wallet: ${label} (gas limit ${gasLimit.toLocaleString()}).`);
         const hash=await wallet.writeContract(request);
         setStatus(`Pending ${label}: ${hash.slice(0,10)}…`);
         const receipt=await publicClient.waitForTransactionReceipt({hash});
@@ -64,14 +69,14 @@ export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated
       const coreCodes=built.creationCodes.slice(0,3) as [string,string,string];
       const coreSalts=built.salts.slice(0,3) as [string,string,string];
       const coreReceipt=await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'createMandateCore',
-        args:[coreCodes,coreSalts,built.key,BigInt(built.price),built.terms,built.policy]},'create mandate core');
+        args:[coreCodes,coreSalts,built.key,BigInt(built.price),built.terms,built.policy]},'create mandate core',CORE_GAS_LIMIT);
       const created=parseEventLogs({abi:PillarFactoryAbi,eventName:'MandateCreated',logs:coreReceipt.logs})
         .find(log=>log.address.toLowerCase()===factory.toLowerCase())?.args;
       if(!created)throw new Error('Missing mandate creation event');
       const supportCodes=built.creationCodes.slice(3) as [string,string];
       const supportSalts=built.salts.slice(3) as [string,string];
       await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'attachSupport',
-        args:[created.mandateId,supportCodes,supportSalts,built.key,built.followerBps]},'attach curator and follower book');
+        args:[created.mandateId,supportCodes,supportSalts,built.key,built.followerBps]},'attach curator and follower book',SUPPORT_GAS_LIMIT);
       setStatus(`Mandate created · escrow ${short(String(created.escrow))}`);
       onCreated(created.escrow);
     }catch(e){setStatus(actionError(e));}
