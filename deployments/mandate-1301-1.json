@@ -1,0 +1,17 @@
+{
+  "chainId": 1301,
+  "factory": "0x9a9d7544b8af57174cd2bfca7071934de33d6d45",
+  "transactionHash": "0x5941f5c6338696ea8b81659ea99dc61105ffbc2a24501df24b1d0302dd261cf0",
+  "mandate": {
+    "mandateId": "1",
+    "manager": "0xAD6433f3a49eb065e6470F231a3dc3Dee26F0f9d",
+    "hook": "0xc53e355FE6C9428BfAeED1024efe4cc4eCB92fc0",
+    "vault": "0xF3E4364Ab7F99961c91f6Ef358CDbC003B6c77BA",
+    "escrow": "0x24462A9020e17CD71EBB92817CFB9C340fe0EC14",
+    "registry": "0x61833E850288DC36c99a7EfC20f5920F0e27B3d2",
+    "followerBook": "0x010D90574983F193A9CfDA98D254825dbE953995",
+    "poolId": "0x368b6e56207ded4830b6b7f5cba050e8fb56b7bd9080f9effcf0ed19989f65dd",
+    "termsHash": "0xb402b356b037f04c7c91304f0b0e4843a479e9a717d657b1ea528e536581ffa2",
+    "policyHash": "0x96c935208bf6248dd422c66103417b12a82623abaabe2e0e330448a33483da14"
+  }
+}
