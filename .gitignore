@@ -39,3 +39,5 @@ backend/.env.backend
 backend/.env.local
 frontend/.env.frontend
 frontend/.env.local
+.DS_Store
+**/.DS_Store
