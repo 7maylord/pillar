@@ -1,9 +1,9 @@
 {
   "chainId": 1301,
-  "address": "0x9a9d7544b8af57174cd2bfca7071934de33d6d45",
+  "address": "0xe94d5e08d9b819ff39582a0ae2a85131390026d2",
   "deployer": "0xAD6433f3a49eb065e6470F231a3dc3Dee26F0f9d",
-  "transactionHash": "0x016777bbc03cb79686ad8afa019eb431a01f47bc30fbef2af7fe93a614523173",
-  "deploymentBlock": "68884269",
+  "transactionHash": "0xabfd419196e7d09ebf40fa1dc4f9fe2d7291abe8572932bd0aed4aa51110f139",
+  "deploymentBlock": "69136892",
   "poolManager": "0x00B036B58a818B1BC34d502D3fE730Db729e62AC",
   "componentCreationCodeHashes": [
     "0x471b4226d84c768d22a02e3cbe9726eab4c949f849de18ef12eaffe9a600f5c2",
@@ -12,5 +12,5 @@
     "0xb7533b375bdba04b55e25225ea58a2d43fd35add7406351dc980fc68b3ac8e43",
     "0x2ec0ea9f2132b1570b7f4e2be40ef41585f5306a42581504952ef3b7153afc0b"
   ],
-  "factoryRuntimeHash": "0x166c5e66782f9a817e645edb0690d301aa042a6153911328f0d8a040e9ec775c"
+  "factoryRuntimeHash": "0xded562a147834478d805d36400f365ae9b1eb90e9aadba38d334fa0e13f21298"
 }

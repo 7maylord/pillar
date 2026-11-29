@@ -62,9 +62,16 @@ export class Indexer{
       JOIN blocks b ON b.number=l.block_number AND b.hash=l.block_hash
       WHERE l.event_name='MandateCreated' AND lower(l.address)=? ORDER BY l.block_number,l.log_index`)
       .all(this.factory.toLowerCase()) as {blockNumber:number;blockHash:string;data:string}[];
+    const support=this.db.prepare(`SELECT l.data FROM logs l JOIN blocks b ON b.number=l.block_number AND b.hash=l.block_hash
+      WHERE l.event_name='SupportAttached' AND lower(l.address)=? ORDER BY l.block_number,l.log_index`)
+      .all(this.factory.toLowerCase()) as {data:string}[];
+    const attached=new Map<number,{registry:string;followerBook:string}>();
+    for(const row of support){const a=JSON.parse(row.data);attached.set(Number(a.mandateId),{registry:a.registry,followerBook:a.followerBook});}
     return rows.map(row=>{
       const {mandateId,manager,hook,vault,escrow,registry,followerBook,poolId}=JSON.parse(row.data);
-      return {id:Number(mandateId),blockHash:row.blockHash,blockNumber:row.blockNumber,manager,hook,vault,escrow,registry,followerBook,poolId};
+      const addon=attached.get(Number(mandateId))??{registry,followerBook};
+      return {id:Number(mandateId),blockHash:row.blockHash,blockNumber:row.blockNumber,manager,hook,vault,escrow,
+        registry:addon.registry||registry,followerBook:addon.followerBook||followerBook,poolId};
     });
   }
   close(){this.db.close();}

@@ -145,6 +145,34 @@ contract FactoryTest is Test {
         assertEq(ServiceEscrow(first.escrow).followerBps(), 1000);
     }
 
+    function test_StagedCreationProducesSameBoundStack() public {
+        Request memory req = _request(180, 12000e6);
+        bytes[5] memory codes = _codes();
+        bytes[3] memory coreCodes = [codes[0], codes[1], codes[2]];
+        bytes32[3] memory coreSalts = [req.salts[0], req.salts[1], req.salts[2]];
+        factory.createMandateCore(coreCodes, coreSalts, req.key, PRICE, req.terms, req.policy);
+        assertEq(factory.mandateCount(), 1);
+        (address h, address v, address e, address r, address f,,) = factory.mandates(1);
+        assertEq(r, address(0));
+        assertEq(f, address(0));
+        assertEq(uint160(h) & Hooks.ALL_HOOK_MASK, uint160(FLAGS));
+        assertEq(PillarHook(h).bootstrapper(), address(factory));
+        assertEq(ServiceEscrow(e).bootstrapper(), address(factory));
+
+        bytes[2] memory supportCodes = [codes[3], codes[4]];
+        bytes32[2] memory supportSalts = [req.salts[3], req.salts[4]];
+        factory.attachSupport(1, supportCodes, supportSalts, req.key, 1000);
+        (h, v, e, r, f,,) = factory.mandates(1);
+        assertEq(CuratorRegistry(r).recorder(), e);
+        assertEq(address(FollowerBook(f).escrow()), e);
+        assertEq(address(FollowerBook(f).token0()), address(token0));
+        assertEq(address(FollowerBook(f).token1()), address(token1));
+        assertEq(ServiceEscrow(e).followerRecipient(), f);
+        assertEq(ServiceEscrow(e).followerBps(), 1000);
+        vm.expectRevert(PillarFactory.SupportAlreadyAttached.selector);
+        factory.attachSupport(1, supportCodes, supportSalts, req.key, 1000);
+    }
+
     function test_FactoryRejectsWrongSalt() public {
         Request memory req = _request(3600, 12000e6);
         req.salts[0] = keccak256("WRONG");

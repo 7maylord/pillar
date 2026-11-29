@@ -23,15 +23,30 @@ await verifyFactory(publicClient,factory,CHAIN_ID,factoryRecord.poolManager,fact
 const input=JSON.parse(process.env.MANDATE_JSON??'{}');
 if(!input.creationCodes||!input.salts||!input.key||!input.terms||!input.policy||input.price==null||input.followerBps==null)throw new Error('Use the current /factory/build response as MANDATE_JSON');
 
-const {request}=await publicClient.simulateContract({account,address:factory,abi:PillarFactoryAbi as any,
-  functionName:'createMandate',args:[input.creationCodes,input.salts,input.key,BigInt(input.price),input.terms,input.followerBps,input.policy]});
-const hash=await wallet.writeContract(request);
-const r=await publicClient.waitForTransactionReceipt({hash});
-if(r.status!=='success')throw new Error('createMandate failed');
-const parsed=parseEventLogs({abi:PillarFactoryAbi as any,logs:r.logs}) as any[];
-const created=parsed.find(log=>log.eventName==='MandateCreated'&&log.address.toLowerCase()===factory.toLowerCase());
-if(!created)throw new Error(`Missing MandateCreated receipt from the configured factory for ${hash}`);
-const mandate=created?.args as any;
-const out=resolve(REPO_ROOT,'deployments',`mandate-${CHAIN_ID}-${mandate?.mandateId??Date.now()}.json`);
-await writeFile(out,JSON.stringify({chainId:CHAIN_ID,factory,transactionHash:hash,mandate:mandate?Object.fromEntries(Object.entries(mandate).map(([k,v])=>[k,String(v)])):null},null,2)+'\n');
-console.log(`Mandate created: ${mandate?.mandateId} at escrow ${mandate?.escrow}`);
+const send=async(functionName:string,args:readonly unknown[])=>{
+  const call={account,address:factory,abi:PillarFactoryAbi as any,functionName,args} as const;
+  const gas=await publicClient.estimateContractGas(call);
+  const limit=2n**24n;
+  if(gas>limit)throw new Error(`${functionName} needs ${gas} gas, above the ${limit} transaction cap`);
+  const {request}=await publicClient.simulateContract({...call,gas:gas+65536n<limit?gas+65536n:gas});
+  const hash=await wallet.writeContract({...request,account} as any);
+  const r=await publicClient.waitForTransactionReceipt({hash});
+  if(r.status!=='success')throw new Error(`${functionName} failed`);
+  return r;
+};
+
+const core=await send('createMandateCore',[
+  input.creationCodes.slice(0,3),input.salts.slice(0,3),input.key,BigInt(input.price),input.terms,input.policy
+]);
+const created=(parseEventLogs({abi:PillarFactoryAbi as any,eventName:'MandateCreated',logs:core.logs}) as any[])
+  .find(log=>log.address.toLowerCase()===factory.toLowerCase())?.args as any;
+if(!created)throw new Error('Missing MandateCreated event');
+const support=await send('attachSupport',[
+  created.mandateId,input.creationCodes.slice(3),input.salts.slice(3),input.key,input.followerBps
+]);
+const out=resolve(REPO_ROOT,'deployments',`mandate-${CHAIN_ID}-${created.mandateId}.json`);
+await writeFile(out,JSON.stringify({
+  chainId:CHAIN_ID,factory,transactionHash:core.transactionHash,supportTransactionHash:support.transactionHash,
+  mandate:Object.fromEntries(Object.entries(created).map(([k,v])=>[k,String(v)]))
+},null,2)+'\n');
+console.log(`Mandate created: ${created.mandateId} at escrow ${created.escrow}`);

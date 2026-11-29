@@ -47,23 +47,32 @@ export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated
       const response=await fetch(`${API}/factory/build`,{method:'POST',headers:{'content-type':'application/json'},body:json(body)});
       if(!response.ok)throw new Error((await response.json()).error??'Build failed');
       const built=await response.json();
-      setStatus('Checking the gas needed to deploy the mandate…');
+      setStatus('Checking the gas needed to deploy the mandate core…');
       const wallet=createWalletClient({account:a,chain,transport:custom(window.ethereum!)});
-      const call={account:a,address:factory,abi:PillarFactoryAbi,functionName:'createMandate',
-        args:[built.creationCodes,built.salts,built.key,BigInt(built.price),built.terms,built.followerBps,built.policy]} as const;
-      const gas=await publicClient.estimateContractGas(call);
       const limit=chainId===1301&&SEPOLIA_TRANSACTION_GAS_CAP<block.gasLimit?SEPOLIA_TRANSACTION_GAS_CAP:block.gasLimit;
-      if(gas>limit)throw new Error(`Mandate creation needs ${gas.toLocaleString()} gas. The transaction limit is ${limit.toLocaleString()}.`);
-      const {request}=await publicClient.simulateContract({...call,gas});
-      setStatus(`Confirm in your wallet with the simulated gas limit of ${gas.toLocaleString()}.`);
-      const hash=await wallet.writeContract(request);
-      setStatus(`Pending ${hash.slice(0,10)}…`);
-      const receipt=await publicClient.waitForTransactionReceipt({hash});
-      if(receipt.status!=='success')throw new Error('Transaction failed');
-      const created=parseEventLogs({abi:PillarFactoryAbi,eventName:'MandateCreated',logs:receipt.logs})
+      const sendCapped=async(call:any,label:string)=>{
+        const gas=await publicClient.estimateContractGas(call);
+        if(gas>limit)throw new Error(`${label} needs ${gas.toLocaleString()} gas; the wallet limit is ${limit.toLocaleString()}.`);
+        const {request}=await publicClient.simulateContract({...call,gas:gas+(1024n*64n)<limit?gas+(1024n*64n):gas});
+        setStatus(`Confirm in your wallet: ${label} (${gas.toLocaleString()} gas).`);
+        const hash=await wallet.writeContract(request);
+        setStatus(`Pending ${label}: ${hash.slice(0,10)}…`);
+        const receipt=await publicClient.waitForTransactionReceipt({hash});
+        if(receipt.status!=='success')throw new Error(`${label} transaction failed`);
+        return receipt;
+      };
+      const coreCodes=built.creationCodes.slice(0,3) as [string,string,string];
+      const coreSalts=built.salts.slice(0,3) as [string,string,string];
+      const coreReceipt=await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'createMandateCore',
+        args:[coreCodes,coreSalts,built.key,BigInt(built.price),built.terms,built.policy]},'create mandate core');
+      const created=parseEventLogs({abi:PillarFactoryAbi,eventName:'MandateCreated',logs:coreReceipt.logs})
         .find(log=>log.address.toLowerCase()===factory.toLowerCase())?.args;
-      if(!created)throw new Error(`Missing mandate creation event in ${hash}`);
-      setStatus(`Mandate created · escrow ${created?short(String(created.escrow)):'-'}`);
+      if(!created)throw new Error('Missing mandate creation event');
+      const supportCodes=built.creationCodes.slice(3) as [string,string];
+      const supportSalts=built.salts.slice(3) as [string,string];
+      await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'attachSupport',
+        args:[created.mandateId,supportCodes,supportSalts,built.key,built.followerBps]},'attach curator and follower book');
+      setStatus(`Mandate created · escrow ${short(String(created.escrow))}`);
       onCreated(created.escrow);
     }catch(e){setStatus(actionError(e));}
     finally{setSubmitting(false);}

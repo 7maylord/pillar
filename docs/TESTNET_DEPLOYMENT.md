@@ -16,6 +16,14 @@ The earlier factory at `0x76b6a700a01949692de2ae48c4316a059959d699` issued manda
 - Registry `0x5a7febecbae48315a76200d7df705321dc8e58f3`
 - FollowerBook `0xdef640d3773ddb175d2e3e6b2148e888244ac85c`
 
+Unichain Sepolia enforces EIP-7825 (transaction gas cap 2²⁴ ≈ 16.7M). A single
+five-contract creation costs ~13.7M gas, which some wallets reject after adding
+their own buffer ("gas limit too high"). Creation is therefore staged into two
+transactions: `createMandateCore` (hook/vault/escrow, ~11.5M gas) and
+`attachSupport` (registry/follower book, ~2.3M gas). Both are verified live. The
+frontend performs both confirmations automatically; `pnpm create:mandate` and
+the judge flow use the same path.
+
 The full flow is wired: `POST /factory/build` mines the hook salt off-chain and
 returns calldata; `pnpm create:mandate` submits it; `GET /factory` discovers all
 mandates from indexed `MandateCreated` events; the dashboard shows the list and
