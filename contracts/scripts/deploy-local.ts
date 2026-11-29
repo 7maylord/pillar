@@ -2,6 +2,7 @@ import {concat,encodeDeployData,getCreate2Address,keccak256,padHex,toHex,type Ad
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {assertLocal,artifact,localAccount,publicClient,receipt,saveManifest,wallet} from './local.ts';
+import {factoryRelease} from '../../backend/src/chain/factory-release.ts';
 import {REPO_ROOT} from './paths.ts';
 import {sqrt,Q96} from '../../backend/shared/math.ts';
 import type {Manifest} from '../../backend/shared/types.ts';
@@ -15,6 +16,7 @@ async function deploy(name:string,args:readonly unknown[]=[]):Promise<Address>{
   const r=await receipt(hash);if(!r.contractAddress)throw new Error(`${name} deployment returned no address`);return r.contractAddress;
 }
 const core=await deploy('PoolManager',[manager.address]);
+const factory=await deploy('PillarFactory',[core,factoryRelease().hashes]);
 const weth=await deploy('LocalToken',['WETH',18]);
 const usdc=await deploy('LocalToken',['USDC',6]);
 const [token0,token1]=BigInt(weth)<BigInt(usdc)?[weth,usdc]:[usdc,weth];
@@ -78,7 +80,7 @@ const activateHash=await w.writeContract(activate);transactions.push(activateHas
 const termsHash=await publicClient.readContract({address:escrow,abi:escrowAbi,functionName:'termsHash'}) as Hex;
 const policyHash=await publicClient.readContract({address:vault,abi:vaultAbi,functionName:'policyHash'}) as Hex;
 let sourceCommit='uncommitted';try{sourceCommit=(await import('node:child_process')).execFileSync('git',['rev-parse','--verify','HEAD'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{}
-const manifest:Manifest={chainId:31337,network:'Anvil',mock:true,deploymentBlock:stackReceipt.blockNumber.toString(),deploymentBlockHash:stackReceipt.blockHash,
+const manifest:Manifest={factory,chainId:31337,network:'Anvil',mock:true,deploymentBlock:stackReceipt.blockNumber.toString(),deploymentBlockHash:stackReceipt.blockHash,
   poolManager:core,poolId,poolKey,hook,vault,escrow,deployer:bootstrap,lens,swapRouter,
   token0:{address:token0,symbol:symbols.get(token0)!,decimals:decimals.get(token0)!},token1:{address:token1,symbol:symbols.get(token1)!,decimals:decimals.get(token1)!},
   paymentToken:{address:paymentToken,symbol:'USDC',decimals:6},buyer:buyer.address,manager:manager.address,operator:operator.address,platform:platform.address,

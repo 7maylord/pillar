@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --import tsx src/main.ts",
+    "dev": "node --env-file-if-exists=.env.backend --import tsx src/main.ts",
     "test": "node --import tsx --test test/*.test.ts shared/*.test.ts",
+    "start": "node --env-file-if-exists=.env.backend --import tsx src/main.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "abi:export": "node --import tsx ../contracts/scripts/export-abis.ts",
     "deploy:local": "node --import tsx ../contracts/scripts/deploy-local.ts",

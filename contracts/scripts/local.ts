@@ -29,5 +29,5 @@ const manifestPath=()=>resolve(REPO_ROOT,process.env.DEPLOYMENT_MANIFEST??'deplo
 export async function manifest(){return JSON.parse(await readFile(manifestPath(),'utf8')) as Manifest;}
 export async function saveManifest(m:Manifest){
   const data=JSON.stringify(m,null,2)+'\n';await mkdir(resolve(REPO_ROOT,'deployments'),{recursive:true});await mkdir(resolve(REPO_ROOT,'frontend/public'),{recursive:true});
-  await writeFile(manifestPath(),data);await writeFile(resolve(REPO_ROOT,'frontend/public/deployment.json'),data);
+  await writeFile(manifestPath(),data);if(!process.env.DEPLOYMENT_MANIFEST)await writeFile(resolve(REPO_ROOT,'frontend/public/deployment.json'),data);
 }
