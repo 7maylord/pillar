@@ -12,9 +12,9 @@ The hook is not a bot wrapper: it is a rule-enforcing meter inside the pool, and
 the whole system is deployed by one permanent factory — each new mandate is a
 transaction, not a redeploy.
 
-> **Live beta (Unichain Sepolia, chain 1301):** factory
-> [`0x76b6a700a01949692de2ae48c4316a059959d699`](https://sepolia.uniscan.xyz/address/0x76b6a700a01949692de2ae48c4316a059959d699),
-> with Mandate #1 created through it. See [the deployment record](docs/TESTNET_DEPLOYMENT.md).
+> **Live beta on Unichain Sepolia (chain 1301).** Create new mandates through
+> [factory `0x9a9d7544b8af57174cd2bfca7071934de33d6d45`](https://sepolia.uniscan.xyz/address/0x9a9d7544b8af57174cd2bfca7071934de33d6d45).
+> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0x016777bbc03cb79686ad8afa019eb431a01f47bc30fbef2af7fe93a614523173) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
 
 ---
 
@@ -52,8 +52,9 @@ value — Pillar never claims to guarantee fills, include gas, or promise profit
 1. **Factory deploys a mandate.** `PillarFactory.createMandate` CREATE2-deploys
    hook + vault + escrow + curator registry + follower book in one transaction.
    The hook address is mined off-chain so its low 14 bits are exactly `0x2fc0`
-   (the seven callbacks above); the factory verifies the salt, flags and bindings
-   on-chain before initializing the pool.
+   (the seven callbacks above). The current factory pins the five component code hashes and
+   the chain’s PoolManager at deployment, verifies every component, and constructs its bindings
+   on chain.
 2. **Buyer funds the escrow** with a fixed budget; the manager activates.
 3. **Manager commits capital** to the vault and sets a range. Rebalances are typed
    plans bounded by a versioned `Policy` (tick shift, fraction moved, widths,
@@ -63,10 +64,52 @@ value — Pillar never claims to guarantee fills, include gas, or promise profit
    faked by a refund.
 5. **Settlement** pays the manager from measured qualified time, the platform its
    fee, and refunds the buyer for undelivered time. Claims are isolated.
-6. **Followers** buy pro-rata shares in the follower book and receive a cut of the
-   service payment (registry-gated capacity grows with verified performance).
+6. **Followers** enroll before activation with the mandate's payment token. A
+   manager can commit up to 10% of their after-platform service payment to
+   followers. The book holds follower principal separately from the LP vault.
 7. **Curator record** is written on-chain at settlement and surfaced in the
    dashboard, so the next buyer can decide whom to fund.
+
+## Why would a manager share the fee?
+
+Imagine a curator bidding for a treasury's next liquidity mandate. The curator
+offers prospective customers a way to follow one job from start to finish:
+commit USDC before the service starts, watch the same depth clock as the buyer,
+and receive a share of whatever the curator delivers. Enrollment closes at
+activation, so the total committed before service is publicly observable;
+individual shares can still change hands. Followers give up the use of that
+capital during the job. A missed interval cuts both payouts. For the curator,
+this is a customer-acquisition expense with a
+known ceiling, payable only out of earned revenue. The commercial bet is that
+some of those observers later bring a mandate. A pilot should track repeat
+buyers and new mandates against the rewards paid. Wallet counts alone cannot
+establish independent demand. In the example below, the manager spends 950
+USDC on that experiment. It pays off commercially only if the additional
+business it brings earns more than 950 USDC in contribution margin. A manager
+with an established customer base can set the follower split to zero.
+
+**Where the money comes from.** In the local repair test, a treasury budgets
+12,000 mock USDC for an hour. After a ten-minute shortfall, 10,000 is earned
+and the buyer claims 2,000 back. The platform receives 500 (5% of earned
+revenue). The manager has committed 10% of the remaining 9,500 to followers,
+so the manager takes 8,550. Two holders with 60% and 40% of the shares receive
+570 and 380 respectively. They separately redeem their full 6,000 and 4,000
+USDC deposits. [Executable payout example](contracts/test/integration/Rebalance.t.sol).
+
+The manager supplies the LP inventory and can also collect its pool trading
+fees. Profit depends on inventory performance and execution costs. Followers
+bear the opportunity cost of locking their payment tokens and contract risk.
+Their payout comes entirely from the treasury's earned service payment. Zero
+earned service produces zero service revenue for all three recipients. The
+buyer receives the undelivered budget back.
+
+The revised follower book issues one share per raw payment-token unit, permits
+share transfers through active service, and fixes reward ownership at terminal
+settlement. Principal can be withdrawn before activation or after settlement.
+With no eligible shares, the unused follower allocation can be returned to the
+manager. The same applies to rounding dust once every holder is accounted for.
+The current Sepolia factory enforces this follower book's creation-code hash.
+Mandates issued by the earlier beta factory retain their original accounting.
 
 ## Implemented features
 
@@ -88,7 +131,7 @@ value — Pillar never claims to guarantee fills, include gas, or promise profit
 | EIP-712 signed intents | Manager signs a plan; anyone can deliver it; bounds still enforced on-chain — no trusted keeper | Implemented |
 | Timelocked migration + opt-out | Upgrade the *policy*, not the code; manager or depositor can exit during the window | Implemented |
 | On-chain curator registry | Append-only epoch records: qualified seconds, repairs, realised fees, policy version | Implemented |
-| Follower shares | Pro-rata shares, service-yield distribution, registry-gated capacity, fair-value redemption after settlement | Implemented (partial twist) |
+| Follower shares | Single-asset enrollment, fixed pro-rata service rewards, exact principal redemption | Implemented in source |
 | Consent-filtered following | Followers sign personal limits for each rebalance | Designed; not built (follower assets are not deployed in rebalances today) |
 
 ### Automation and tooling
@@ -141,7 +184,7 @@ they do **not** yet mirror each rebalance. See
 ## Prerequisites and verification
 
 Foundry 1.5.1 / Solidity 0.8.26, Node 24.15.0, pnpm 10.25.0, Python 3. Medusa
-1.3.1 for the optional local fuzz campaign; Docker for the packaged stack.
+1.3.1 for the optional local fuzz campaign.
 
 ```sh
 pnpm --dir backend install --frozen-lockfile
@@ -159,11 +202,13 @@ pnpm fuzz:medusa   # optional, local only
 then `pnpm abi:export && pnpm deploy:local && pnpm demo && pnpm test:e2e`. Open
 `http://127.0.0.1:3000`.
 
+Run `pnpm test:judge` for the native browser rehearsal and transaction receipts.
+
 **Testnet beta:** copy `contracts/.env.deploy.example`,
 `backend/.env.backend.example`, `frontend/.env.frontend.example` to their local
 counterparts and set a funded `PRIVATE_KEY`. Then optionally
 `pnpm deploy:factory` and, with parameters built by `POST /factory/build`,
-`pnpm create:mandate`. Docker users can run `docker compose up -d`. Details in
+`pnpm create:mandate`. Run the backend and frontend directly with pnpm. Details in
 [docs/TESTNET_DEPLOYMENT.md](docs/TESTNET_DEPLOYMENT.md).
 
 ## Documentation map

@@ -1,16 +1,14 @@
 # Unichain Sepolia beta deployment
 
-## Long-lived factory (new)
+## Factory versions
 
-`PillarFactory` is deployed once at
-`0x76b6a700a01949692de2ae48c4316a059959d699` (record in
-`deployments/factory-1301.json`). It is chain-agnostic: `PoolManager` and mandate
-terms are passed per `createMandate` call. One deployment can create unlimited
-hook/vault/escrow/registry/follower-book stacks via CREATE2, each with an
-off-chain mined hook address carrying the `0x2fc0` permission flags. The factory
-verifies the mined address, the bootstrapper bindings and the pool binding
-on-chain before initializing the pool and wiring the registry/follower split.
-Mandate #1 was created through the factory and is indexed by the API:
+The factory in this source release pins one PoolManager and the five component creation-code hashes at deployment. It constructs all constructor arguments on chain. The deployment script verifies the runtime, PoolManager and hashes before writing the factory record. Run `pnpm contracts:build` before running the deployment tool or backend so both use the approved artifacts.
+
+The current Unichain Sepolia factory is `0x9a9d7544b8af57174cd2bfca7071934de33d6d45`. Its deployment succeeded in block 68,884,269 and used 1,204,159 gas. The release check read back the factory runtime, PoolManager and all five component approvals. [Public receipt](https://sepolia.uniscan.xyz/tx/0x016777bbc03cb79686ad8afa019eb431a01f47bc30fbef2af7fe93a614523173) · [Factory record](../deployments/factory-1301.json)
+
+### Historical beta deployments
+
+The earlier factory at `0x76b6a700a01949692de2ae48c4316a059959d699` issued mandates before code approval was introduced. Its first mandate used these components:
 
 - Hook `0x6e6b9d43751d8c80cbfad4f06e2d03fea7022fc0` (ends in `2fc0` = correct permission flags)
 - Vault `0x286d06e9aa986fd09794c6ec431d3a8c1b65db0b`
@@ -44,32 +42,37 @@ The mandate is **Funded, not activated**. Beta users can connect a wallet, switc
 to Unichain Sepolia, click Activate, observe the measured service clock, and
 finalize/claim after the 1-hour duration.
 
-## Running the integrated stack
+## Native release and judge flow
 
+Use Node 24, pnpm, Foundry and Solidity 0.8.26. The backend reads the compiled artifacts from `contracts/out`. From the repository root:
+
+```sh
+pnpm --dir backend install --frozen-lockfile
+pnpm --dir frontend install --frozen-lockfile
+pnpm contracts:build
+pnpm contracts:test
+pnpm test
+pnpm build
+pnpm --dir frontend exec playwright install chromium
+pnpm test:judge
+pnpm preflight:factory
 ```
-cp contracts/.env.deploy.example contracts/.env.deploy   # set PRIVATE_KEY to redeploy
-cp backend/.env.backend.example backend/.env.backend
-cp frontend/.env.frontend.example frontend/.env.frontend
-docker compose up -d --build
+
+For Sepolia, configure `contracts/.env.deploy` from its example and use the existing mock tokens, lens, swap router and PoolManager recorded in `deployments/1301.json`. The preflight checks chain identity, infrastructure code, deployment gas and signer balance. It sends no transaction. When ready to broadcast, run `pnpm deploy:factory` once. The deployment tool verifies the registered bytecode hashes and writes `deployments/factory-1301.json` with the factory address and issuance block. Repeating the command reuses the recorded matching release.
+
+Use `backend/.env.backend.example` and `frontend/.env.frontend.example` as templates. Both apps load their service env files directly. The backend discovers the new factory record automatically. Remove legacy `FACTORY_ADDRESS` and `INDEXER_START_BLOCK` overrides for this release and use a fresh index database. Set `FRONTEND_ORIGIN` to the browser origin when hosting the API separately. Build with the intended public RPC and API URLs before starting the frontend.
+
+```sh
+pnpm --dir backend start
+# In a separate terminal
+pnpm --dir frontend build
+pnpm --dir frontend start
 ```
 
-Verified live: `/health` reports chain 1301 and an indexed head tracking the
-chain; `/mandates`, `/mandates/:escrow`, `/mandates/:escrow/followers` and
-`/curators` return chain data. Headless Chrome loads the dashboard with the
-BETA TESTNET banner, the Funded lifecycle, Indexed API source, Activate and
-Connect-wallet controls, follower book and curator record, with no JS errors.
+1. Open the landing page and connect the manager wallet. Mint mock USDC and mock WETH. Each signing wallet needs testnet ETH for gas. A separate buyer or follower can visit this same page to mint their mock USDC.
+2. Select **Create mandate**. Choose the service budget, buyer and duration. The frontend estimates the exact factory call, checks the chain limit and simulates at that gas before asking for a signature. The confirmed creation receipt opens the new escrow. Share that mandate URL with the other wallets.
+3. On the mandate page, approve and fund the buyer budget. Enroll any followers before activation. For the default 1:1 demo the manager deposits 1,000 of each asset, places the initial range and activates the three-minute window.
+4. Approve the mock swap, move the price below the range and allow some shortfall time. Use **Repair liquidity** while the mandate is active and check that the depth qualifies again.
+5. After expiry, finalize and claim the buyer refund. Claim the manager and platform earnings and redeem each follower’s principal and yield. Use real block time on Sepolia and inspect confirmed transactions on Uniscan.
 
-Notes for beta ops:
-- The public RPC prunes deployment-era logs. On a fresh indexer DB set
-  `INDEXER_START_BLOCK` to a recent block (the indexer otherwise backfills from
-  the deployment block and the RPC returns `pruned history unavailable`).
-- Local runs must point `NEXT_PUBLIC_READ_API_URL` at the active backend port;
-  `frontend/.env.frontend.example` assumes the default 3001.
-- Docker Desktop was paused during verification, so the same checks were run
-  with backend/frontend processes started directly against the testnet env.
-
-## Caveats
-
-Mock assets, no independent audit, no external price oracle, no asset allowlist.
-See [readiness](TESTNET_READINESS.md) and [security](SECURITY.md). This is a
-beta testnet environment, not a production deployment.
+The native rehearsal launches its own Anvil, API, production frontend and Chromium wallets. It advances the local clock between stages and saves full receipts and the settlement reconciliation under `data/judge-*/receipts.json`. The historical addresses above identify the earlier beta.

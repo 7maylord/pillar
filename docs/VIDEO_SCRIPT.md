@@ -16,12 +16,21 @@ be produced by the submitter.
 - **2:35–3:20 — Repair.** Show the rejected oversized simulation, then the keeper
   planning, simulating, broadcasting, and reconciling the real operator repair.
   Show restored depth and explain the operator's bounded role.
-- **3:20–4:05 — Settlement.** Finalize and reconcile 3,000 seconds, 10,000 gross,
-  9,500 manager, 500 platform, and 2,000 refund against contract reads.
-- **4:05–4:45 — Evidence and limits.** Show 102 Solidity tests, the stateful
-  invariant call table, gas report, and browser/API tests. State clearly that this
-  is a local unaudited prototype with mock assets and no external price oracle or
-  partner integration.
+- **3:20–4:05 — Follow the money.** Show the local two-follower repair test
+  (`test_T22_OperatorRepairsShortfallAndExactServiceVector`). “The treasury
+  paid for 50 minutes and claimed 2,000 mock USDC back. Pillar's fee recipient
+  received 500. The manager kept 8,550 and shared 950. Alice supplied 60% of
+  the follower deposits, so she earned 570. Bob earned 380. Both withdrew their
+  original deposits.” Show the balance assertions. The older Anvil receipt
+  file records the 9,500 manager allocation before any follower split.
+- **4:05–4:45 — Why offer the split?** “Imagine you're a new curator competing
+  for a treasury contract. You could pay upfront to advertise. Here you invite
+  prospective customers to follow a real job, and you share your fee only for
+  the time you deliver. They have a reason to watch how you handle a shortfall.
+  Your bet is that one of them brings you your next mandate.” Show the vault
+  and book separately. The vault deploys the manager's inventory. Follower
+  USDC stays in the book. Customer conversion is the pitch hypothesis. Use the
+  local mock-asset label throughout.
 
 Record a fresh deterministic run, keep transaction hashes visible, use a human
 voice, export below five minutes, and publish at a URL accessible without sign-in.

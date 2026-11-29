@@ -243,19 +243,20 @@ external price is intentionally not recorded.
 
 ## M14 — Follower shares: locally verified (partial twist)
 
-Phase 5 slice 1 and the service-yield part of slice 3 are implemented locally.
-`FollowerBook.sol` issues pro-rata shares with a virtual offset, holds its own
-two-token assets, and supports redemption after service settlement plus share
-transfers during a live service. `ServiceEscrow` can route up to 10% of the
-manager's measured service payment to a follower recipient;
-`FollowerBook.pullYield`/`claimYield` distribute it pro rata. Shares live in a
-sibling contract because inlining ERC-20 accounting exceeded EIP-170; the vault
-is kept deployable with `via_ir` and `optimizer_runs = 1` (22,977-byte runtime).
-Nine new Solidity tests pass; 132 Solidity tests and 18 Node tests pass overall.
-`FollowerBook.capacity()` gates new deposits by the manager's latest verified
-qualified seconds from the `CuratorRegistry`. Consent-filtered rebalance
-contributions are specified but not implemented; follower assets are never
-committed to rebalances, so consent filtering has no effect in this version.
+The revised book accepts only the escrow payment asset before activation,
+after the follower recipient and positive split have been bound. Deposits mint
+one share per raw token unit. Principal is redeemable before activation and
+after settlement. Shares transfer during active service. The terminal holder
+retains the entire mandate reward right even after redeeming principal.
+Each payout uses the original settlement allocation and terminal supply.
+Permissionless direct escrow payment and collection through the book produce
+the same entitlement. Empty-book allocations and rounding residuals can be
+returned to the manager recipient after all eligible shares are accounted for.
+
+Capacity is denominated in the payment token and reads the associated
+registry. Factory-created mandates have individual registries. Follower assets
+remain outside rebalances. The published November beta addresses use the
+earlier two-token accounting.
 
 ## M15 — Medusa fuzzing: locally verified
 
