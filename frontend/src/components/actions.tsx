@@ -79,13 +79,14 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
       <div className="flow-stage"><h3>Start the clock</h3><p>Activate once the escrow is funded, followers have joined and the pool meets its depth targets.</p>
         <button disabled={!isManager||!timing.activationOpen||!s.depth[2]} onClick={()=>send(s.addresses.escrow,ServiceEscrowAbi,'activate')}>Activate</button></div>
     </>}
-    {active&&!timing.canFinalize&&<div className="flow-stage"><h3>Test a shortfall and repair it</h3>
+    {active&&<div className="flow-stage"><h3>Test a shortfall and repair it</h3>
       {s.mock&&s.poolKey&&<><p>Approve a capped swap to move the price beyond the active range. Time spent below target contributes to the buyer’s refund.</p>
         <label>Maximum {s.assets.token0.symbol} input<input value={swapAmount} onChange={e=>setSwapAmount(e.target.value)}/></label>
-        <div className="action-grid"><button disabled={!account} onClick={()=>void run(()=>send(s.assets.token0.address,erc20Abi,'approve',[s.addresses.swapRouter,parseUnits(swapAmount,s.assets.token0.decimals)]))}>Approve mock swap</button>
-        <button disabled={!account||!s.depth[2]||!hasPosition} onClick={()=>void run(mockSwap)}>Swap to one spacing below the range</button></div></>}
+        <div className="action-grid"><button disabled={!account||timing.canFinalize} onClick={()=>void run(()=>send(s.assets.token0.address,erc20Abi,'approve',[s.addresses.swapRouter,parseUnits(swapAmount,s.assets.token0.decimals)]))}>Approve mock swap</button>
+        <button disabled={!account||timing.canFinalize||!s.depth[2]||!hasPosition} onClick={()=>void run(mockSwap)}>Swap to one spacing below the range</button>
+        {timing.canFinalize&&<p className="muted">The service window has ended; a swap now cannot create qualifying shortfall time. Create a new mandate to repeat this step.</p>}</div></>}
       <p>When depth falls below target, the manager or operator can sign a fresh repair plan. The service clock resumes earning when both targets are met.</p>
-      <button disabled={!canRepair||!s.repairDecision?.plan} onClick={()=>void run(repair)}>Repair liquidity</button>
+      <button disabled={!canRepair||timing.canFinalize||!s.repairDecision?.plan} onClick={()=>void run(repair)}>Repair liquidity</button>
     </div>}
     {active&&<div className="flow-stage"><h3>Finalize service</h3><p>The service window ends at {new Date(Number(s.clock[0].endTime)*1000).toLocaleTimeString()}. Anyone can finalize after that block time.</p>
       <button disabled={!timing.canFinalize} onClick={()=>send(s.addresses.escrow,ServiceEscrowAbi,'finalize')}>Finalize</button></div>}
