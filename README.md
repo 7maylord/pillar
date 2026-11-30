@@ -211,6 +211,18 @@ counterparts and set a funded `PRIVATE_KEY`. Then optionally
 `pnpm create:mandate`. Run the backend and frontend directly with pnpm. Details in
 [docs/TESTNET_DEPLOYMENT.md](docs/TESTNET_DEPLOYMENT.md).
 
+Anyone can smoke-test the hook with their own funded testnet key:
+
+```sh
+PRIVATE_KEY=0x... pnpm test:hook
+```
+
+It uses the deployed long-lived factory, mints the public mock assets, funds and
+seeds a mandate, activates, creates a shortfall with a mock swap, repairs it,
+then finalizes, claims and redeems the follower. Each transaction hash and the
+settlement are written to `data/tester-1301-<id>.json`. Only a small amount of
+Unichain Sepolia ETH is needed for gas; no running backend is required.
+
 ## Documentation map
 
 - [Implementation status](docs/IMPLEMENTATION_STATUS.md) — milestone-by-milestone evidence

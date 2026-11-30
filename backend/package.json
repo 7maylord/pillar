@@ -12,6 +12,7 @@
     "deploy:unichain": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/deploy-unichain.ts",
     "deploy:factory": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/deploy-factory.ts",
     "create:mandate": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/create-mandate.ts",
+    "test:hook": "node --import tsx ../contracts/scripts/test-hook.ts",
     "verify:deployment": "node --import tsx ../contracts/scripts/verify-deployment.ts",
     "demo": "node --import tsx ../contracts/scripts/demo.ts",
     "test:e2e": "node --import tsx ../contracts/scripts/e2e.ts"

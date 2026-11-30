@@ -16,6 +16,7 @@
     "preflight:factory": "pnpm --dir backend deploy:factory --check",
     "deploy:factory": "pnpm --dir backend deploy:factory",
     "create:mandate": "pnpm --dir backend create:mandate",
+    "test:hook": "pnpm --dir backend test:hook",
     "dev:backend": "pnpm --dir backend dev",
     "dev:frontend": "pnpm --dir frontend dev",
     "demo": "pnpm --dir backend demo",
