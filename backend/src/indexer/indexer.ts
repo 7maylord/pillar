@@ -25,9 +25,18 @@ export class Indexer{
       const scope=[this.manifest,...this.factoryMandates(),...issued];
       const watched=new Set<Address>([this.manifest.deployer]);
       for(const m of scope)for(const address of [m.hook,m.vault,m.escrow,m.registry,m.followerBook])if(address)watched.add(address);
-      const logs=[...factoryLogs,...await this.client.getLogs({address:[...watched],fromBlock:start,toBlock:end})];
+      // Public RPCs often cap eth_getLogs at 10 addresses per request.
+      const watchedList=[...watched];
+      const chunks:Address[][]=[];
+      for(let i=0;i<watchedList.length;i+=10)chunks.push(watchedList.slice(i,i+10));
+      const watchedLogs=(await Promise.all(chunks.map(address=>this.client.getLogs({address,fromBlock:start,toBlock:end})))).flat();
+      const logs=[...factoryLogs,...watchedLogs];
       const blocks=new Map<bigint,{hash:Hex;timestamp:bigint}>();
-      for(let n=start;n<=end;n++){const block=await this.client.getBlock({blockNumber:n});blocks.set(n,block);}
+      const blockNumbers:bigint[]=[];for(let n=start;n<=end;n++)blockNumbers.push(n);
+      for(let i=0;i<blockNumbers.length;i+=20){
+        const batch=await Promise.all(blockNumbers.slice(i,i+20).map(n=>this.client.getBlock({blockNumber:n})));
+        batch.forEach((block,j)=>blocks.set(blockNumbers[i+j],block));
+      }
       for(const log of logs)if(log.blockNumber===null||blocks.get(log.blockNumber)?.hash!==log.blockHash)throw new Error('Indexed block changed during sync');
       const parsed=parseEventLogs({abi,logs,strict:false});
       this.db.exec('BEGIN');

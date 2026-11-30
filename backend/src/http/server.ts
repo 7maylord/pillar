@@ -31,10 +31,11 @@ export function buildServer(config:Config,reader:ChainReader,indexer:Indexer,kee
     await approvedFactory();
     const row=indexer.factoryMandates().find(m=>getAddress(m.escrow)===escrow);
     if(!row)throw Object.assign(new Error('Mandate has not been indexed'),{statusCode:404});
+    const key=[row.blockHash,row.registry,row.followerBook].join('|');
     const cached=readers.get(escrow);
-    if(cached?.blockHash===row.blockHash)return cached.reader;
+    if(cached?.blockHash===key)return cached.reader;
     const selected=mandateReader(reader,row,config.factory!).catch(error=>{readers.delete(escrow);throw error;});
-    readers.set(escrow,{blockHash:row.blockHash,reader:selected});
+    readers.set(escrow,{blockHash:key,reader:selected});
     return selected;
   };
   app.get('/health',async()=>{const block=await reader.client.getBlockNumber({cacheTime:0});return clean({ok:true,rpc:true,chainId:config.manifest.chainId,indexedBlock:indexer.lastIndexed,indexerLag:block-indexer.lastIndexed,keeper:keeper.status});});
