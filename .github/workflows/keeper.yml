@@ -1,0 +1,22 @@
+name: Keeper
+
+# Free replacement for Vercel Cron (which needs Pro for sub-daily schedules). GitHub runs
+# schedules at best every 5 minutes and may delay them; the vault's own cooldown keeps that safe.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger one keeper cycle
+        env:
+          APP_URL: ${{ secrets.KEEPER_APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          test -n "$APP_URL" && test -n "$CRON_SECRET" || { echo "Set KEEPER_APP_URL and CRON_SECRET repository secrets"; exit 1; }
+          curl --fail-with-body -sS -m 60 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/keeper"

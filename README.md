@@ -266,9 +266,10 @@ deploy together; nothing else needs hosting. Set the variables from
 - The factory release (`frontend/abi/release.ts`) and Unichain Sepolia deployment
   records (`frontend/deployments/`) are committed, so the build needs no Foundry
   output. After a contract change run `pnpm abi:export` and commit the result.
-- The keeper is optional (`KEEPER_ENABLED`) and runs from the cron in
-  `frontend/vercel.json`. Every-minute cron needs a Pro plan; on Hobby change the
-  schedule to daily. Set `CRON_SECRET` before enabling it.
+- The keeper is optional (`KEEPER_ENABLED`). `.github/workflows/keeper.yml` calls
+  `/api/cron/keeper` every 5 minutes for free; add repository secrets
+  `KEEPER_APP_URL` (the deployed origin) and `CRON_SECRET` (same value as in
+  Vercel). Vercel Cron works too but sub-daily schedules need a Pro plan.
 
 ## Command reference
 
