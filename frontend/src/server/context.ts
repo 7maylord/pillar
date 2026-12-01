@@ -14,7 +14,7 @@ async function build(){
   const reader=new ChainReader(client,config.manifest);
   const logsClient=config.logsRpcUrl===config.rpcUrl?client:chainClient(config.logsRpcUrl,config.manifest.chainId);
   if(logsClient!==client&&await logsClient.getChainId()!==config.manifest.chainId)throw new Error('Log RPC chain does not match manifest');
-  const index=new LogIndex(logsClient,config.manifest,{confirmations:config.confirmations,startBlock:config.startBlock,factory:config.factory});
+  const index=new LogIndex(logsClient,config.manifest,{confirmations:config.confirmations,startBlock:config.startBlock,factory:config.factory,trusted:client});
   return createApi({config,reader,index,keeper:new Keeper(client,reader,config)});
 }
 

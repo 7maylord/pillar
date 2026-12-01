@@ -1,8 +1,9 @@
-import {BaseError,getAddress} from 'viem';
+import {BaseError,getAddress,isAddressEqual,type Address} from 'viem';
+import {PillarFactoryAbi,CuratorRegistryAbi} from '../../abi/index.ts';
 import {json} from '../../shared/types.ts';
 import type {Config} from './config.ts';
 import type {ChainReader} from './chain/reader.ts';
-import type {LogIndex} from './indexer.ts';
+import type {FactoryMandate,LogIndex} from './indexer.ts';
 import type {Keeper} from './keeper.ts';
 import {mandateReader} from './chain/mandate-reader.ts';
 import {evaluateRepair} from './strategy/planner.ts';
@@ -25,9 +26,9 @@ export function failure(error:unknown){
 }
 
 const settled=(state:unknown)=>[3,4,5].includes(Number(state));
-type Deps={config:Config;reader:ChainReader;index:LogIndex;keeper:Keeper};
+type Deps={config:Config;reader:ChainReader;index:LogIndex;keeper:Keeper;verify?:typeof verifyFactory};
 
-export function createApi({config,reader,index,keeper}:Deps){
+export function createApi({config,reader,index,keeper,verify=verifyFactory}:Deps){
   const release=config.factory?factoryRelease():undefined;
   let checkedAt=0;
   let check:Promise<void>|undefined;
@@ -35,11 +36,47 @@ export function createApi({config,reader,index,keeper}:Deps){
     if(!config.factory||!release)throw new HttpError(404,'Factory is not configured');
     if(!check||Date.now()-checkedAt>10000){
       checkedAt=Date.now();
-      check=verifyFactory(reader.client,config.factory,config.manifest.chainId,config.manifest.poolManager,release)
+      check=verify(reader.client,config.factory,config.manifest.chainId,config.manifest.poolManager,release)
         .catch(error=>{check=undefined;throw error instanceof BaseError?new HttpError(502,'RPC unavailable'):new HttpError(502,error.message);});
     }
     await check;
     return release;
+  }
+  // Logs may come from a different provider than reads, so they only nominate candidates. The factory and
+  // registry contracts, read through the primary RPC, decide what is real.
+  const confirmedMandates=new Map<number,FactoryMandate>();
+  const real=(a:Address)=>/^0x0{40}$/i.test(a)?undefined:a;
+  async function verifiedMandates():Promise<FactoryMandate[]>{
+    if(!config.factory)return [];
+    const rows=await index.factoryMandates(),out:FactoryMandate[]=[];
+    await Promise.all(rows.map(async row=>{
+      let m=confirmedMandates.get(row.id);
+      if(!m){
+        const [hook,vault,escrow,registry,followerBook,manager,poolId]=await reader.client.readContract({address:config.factory!,abi:PillarFactoryAbi,functionName:'mandates',args:[BigInt(row.id)]}) as readonly [Address,Address,Address,Address,Address,Address,string];
+        const matches=isAddressEqual(hook,row.hook)&&isAddressEqual(vault,row.vault)&&isAddressEqual(escrow,row.escrow)&&isAddressEqual(manager,row.manager)&&poolId.toLowerCase()===String(row.poolId).toLowerCase();
+        if(!matches){console.warn('ignoring a log-derived mandate that the factory does not confirm',{id:row.id});return;}
+        m={...row,registry:real(registry),followerBook:real(followerBook)};
+        if(m.registry)confirmedMandates.set(row.id,m); // support attaches once, so a complete row never changes
+      }
+      out.push(m);
+    }));
+    return out.sort((a,b)=>a.id-b.id);
+  }
+  const confirmedRecords=new Set<string>();
+  async function verifiedRecords(){
+    const records=await index.curatorRecords(verifiedMandates());
+    const checked=await Promise.all(records.map(async r=>{
+      const key=`${r.registry}:${r.epoch}`;
+      if(confirmedRecords.has(key))return r;
+      const count=Number(await reader.client.readContract({address:r.registry,abi:CuratorRegistryAbi,functionName:'count',args:[r.manager]}));
+      for(let i=0;i<Math.min(count,50);i++){
+        const at=await reader.client.readContract({address:r.registry,abi:CuratorRegistryAbi,functionName:'at',args:[r.manager,BigInt(i)]}) as {epoch:bigint|number|string;qualifiedSeconds:bigint|number|string;managerPayment:bigint|number|string};
+        if(Number(at.epoch)===r.epoch&&Number(at.qualifiedSeconds)===r.qualifiedSeconds&&String(at.managerPayment)===String(r.managerPayment)){confirmedRecords.add(key);return r;}
+      }
+      console.warn('ignoring a log-derived curator record that its registry does not confirm',{epoch:r.epoch});
+      return undefined;
+    }));
+    return checked.filter((r):r is NonNullable<typeof r>=>Boolean(r));
   }
   const readers=new Map<string,{key:string;reader:Promise<ChainReader>}>();
   async function resolve(value:string){
@@ -47,7 +84,7 @@ export function createApi({config,reader,index,keeper}:Deps){
     try{escrow=getAddress(value);}catch{throw new HttpError(400,'Invalid escrow address');}
     if(escrow===getAddress(config.manifest.escrow))return {reader,scope:config.manifest,from:BigInt(config.manifest.deploymentBlock)};
     await approvedFactory();
-    const row=(await index.factoryMandates()).find(m=>getAddress(m.escrow)===escrow);
+    const row=(await verifiedMandates()).find(m=>getAddress(m.escrow)===escrow);
     if(!row)throw new HttpError(404,'Mandate has not been indexed');
     const key=[row.blockHash,row.registry,row.followerBook].join('|');
     let cached=readers.get(escrow);
@@ -86,7 +123,7 @@ export function createApi({config,reader,index,keeper}:Deps){
     async factory(){
       const {chainId,network,token0,token1,paymentToken,platform,escrow,mock}=config.manifest;
       if(config.factory)await approvedFactory();
-      const mandates=await index.factoryMandates();
+      const mandates=await verifiedMandates();
       return {chainId,network,address:config.factory??null,indexedBlock:await index.head(),historyPrunedThrough:index.prunedThrough,
         mandates,
         setup:{token0,token1,paymentToken,platform,referenceEscrow:escrow,mock}};
@@ -103,7 +140,7 @@ export function createApi({config,reader,index,keeper}:Deps){
       catch(error){throw error instanceof BaseError?new HttpError(400,error.shortMessage):error;}
     },
     async curators(){
-      const records=await index.curatorRecords();
+      const records=await verifiedRecords();
       const byManager=new Map<string,{manager:string;epochs:number;qualifiedSeconds:number;repairs:number;managerPayment:bigint;platformFee:bigint;lastEpoch:number;policyVersion:number}>();
       for(const r of records){
         const e=byManager.get(r.manager)??{manager:r.manager,epochs:0,qualifiedSeconds:0,repairs:0,managerPayment:0n,platformFee:0n,lastEpoch:0,policyVersion:0};

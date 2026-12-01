@@ -53,12 +53,14 @@ export class LogIndex{
   // Largest eth_getLogs span the RPC has accepted. Providers differ (publicnode 50,000; free tiers as low as 10).
   private maxRange=MAX_RANGE;
   private learnedAt=0;
-  constructor(readonly client:PublicClient,readonly manifest:Manifest,readonly options:{confirmations?:number;startBlock?:bigint;factory?:Address}={}){}
+  constructor(readonly client:PublicClient,readonly manifest:Manifest,readonly options:{confirmations?:number;startBlock?:bigint;factory?:Address;trusted?:PublicClient}={}){}
+  /** Head and block hashes come from the trusted RPC when logs are served by another provider. */
+  private get chain(){return this.options.trusted??this.client;}
   get factory(){return this.options.factory;}
 
   /** Highest block that is deep enough to read. */
   async head(){
-    const head=await this.client.getBlockNumber({cacheTime:0}),depth=BigInt(this.options.confirmations??0);
+    const head=await this.chain.getBlockNumber({cacheTime:0}),depth=BigInt(this.options.confirmations??0);
     return this.lastIndexed=head>depth?head-depth:0n;
   }
 
@@ -117,7 +119,7 @@ export class LogIndex{
     const missing=new Map<string,bigint>();
     for(const l of logs)if(!this.stamps.has(l.blockHash!))missing.set(l.blockHash!,l.blockNumber!);
     await pool([...missing],async([hash,number])=>{
-      const block=await this.client.getBlock({blockNumber:number});
+      const block=await this.chain.getBlock({blockNumber:number});
       if(block.hash!==hash)throw new Error('Indexed block changed during read');
       this.stamps.set(hash,Number(block.timestamp));
     });
@@ -176,8 +178,8 @@ export class LogIndex{
   }
 
   /** Every `Recorded` event from the reference mandate's registry and each factory mandate's registry. */
-  async curatorRecords(){
-    const mandates=await this.factoryMandates();
+  async curatorRecords(mandates:FactoryMandate[]|Promise<FactoryMandate[]>=this.factoryMandates()){
+    mandates=await mandates;
     const scopes=[this.manifest.registry?{scope:this.manifest as Scope,from:BigInt(this.manifest.deploymentBlock)}:undefined,
       ...mandates.map(m=>({scope:{hook:m.hook,vault:m.vault,escrow:m.escrow,registry:m.registry,followerBook:m.followerBook} as Scope,from:BigInt(m.blockNumber)}))]
       .filter((s):s is {scope:Scope;from:bigint}=>Boolean(s?.scope.registry))
@@ -185,7 +187,7 @@ export class LogIndex{
     const perScope=await Promise.all(scopes.map(async({scope,from})=>(await this.timeline(scope,from)).filter(e=>e.eventName==='Recorded'&&e.address.toLowerCase()===scope.registry!.toLowerCase())));
     return perScope.flat().sort((a,b)=>a.blockNumber-b.blockNumber||a.logIndex-b.logIndex).map(e=>{
       const a=e.data as any;
-      return {...a,manager:String(a.manager).toLowerCase(),epoch:Number(a.epoch),qualifiedSeconds:Number(a.qualifiedSeconds),repairs:Number(a.repairs),blockNumber:e.blockNumber};
+      return {...a,registry:e.address,manager:String(a.manager).toLowerCase(),epoch:Number(a.epoch),qualifiedSeconds:Number(a.qualifiedSeconds),repairs:Number(a.repairs),blockNumber:e.blockNumber};
     });
   }
 }
