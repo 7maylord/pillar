@@ -1,7 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {createPublicClient,createWalletClient,encodeDeployData,http} from '../../frontend/vendor/viem.ts';
+import {createPublicClient,createWalletClient,encodeDeployData,http,keccak256} from '../../frontend/vendor/viem.ts';
 import {factoryRelease,verifyFactory} from '../../frontend/src/server/chain/factory-release.ts';
 import {privateKeyToAccount} from '../../frontend/vendor/viem-accounts.ts';
 import {CONTRACTS_DIR,REPO_ROOT} from './paths.ts';
@@ -16,7 +16,7 @@ const chain={id:CHAIN_ID,name:'Unichain Sepolia',nativeCurrency:{name:'Ether',sy
 const publicClient=createPublicClient({chain,transport:http(RPC)});
 const wallet=createWalletClient({account,chain,transport:http(RPC)});
 
-async function artifact(name:string){const a=JSON.parse(await readFile(resolve(CONTRACTS_DIR,'out',`${name}.sol`,`${name}.json`),'utf8'));return {abi:a.abi,bytecode:a.bytecode.object};}
+async function artifact(name:string){const a=JSON.parse(await readFile(resolve(CONTRACTS_DIR,'out',`${name}.sol`,`${name}.json`),'utf8'));return {abi:a.abi,bytecode:a.bytecode.object,deployed:a.deployedBytecode.object as Hex};}
 
 if(await publicClient.getChainId()!==CHAIN_ID)throw new Error('RPC chain differs from CHAIN_ID');
 const sepoliaPoolManager='0x00B036B58a818B1BC34d502D3fE730Db729e62AC';
@@ -25,6 +25,11 @@ if(!poolManager)throw new Error('POOL_MANAGER is required for this chain');
 if(CHAIN_ID===1301&&poolManager.toLowerCase()!==sepoliaPoolManager.toLowerCase())throw new Error('Unexpected Unichain Sepolia PoolManager');
 const release=factoryRelease();
 const factoryArtifact=await artifact('PillarFactory');
+// The approved hashes come from frontend/abi/release.ts. A stale copy would deploy a factory that
+// approves yesterday's components, so refuse unless it matches the current Foundry build.
+const components=await Promise.all(['PillarHook','PillarVault','ServiceEscrow','CuratorRegistry','FollowerBook'].map(artifact));
+if(keccak256(factoryArtifact.deployed)!==release.runtimeHash||components.some((c,i)=>keccak256(c.bytecode)!==release.hashes[i]))
+  throw new Error('frontend/abi/release.ts is stale: run `forge build` then `pnpm abi:export` before deploying');
 const out=resolve(REPO_ROOT,'deployments',`factory-${CHAIN_ID}.json`);
 const previous=existsSync(out)?JSON.parse(await readFile(out,'utf8')):undefined;
 const recorded=previous?.factoryRuntimeHash===release.runtimeHash&&previous.chainId===CHAIN_ID?previous.address:undefined;
