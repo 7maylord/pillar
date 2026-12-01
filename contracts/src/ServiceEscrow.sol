@@ -19,6 +19,8 @@ contract ServiceEscrow is ReentrancyGuard {
         Settled,
         Terminated
     }
+    uint256 private constant RECORD_GAS = 400_000;
+    uint256 private constant RECORD_GAS_MARGIN = 50_000;
     address public immutable hook;
     address public immutable vault;
     address public immutable bootstrapper;
@@ -47,6 +49,7 @@ contract ServiceEscrow is ReentrancyGuard {
     error Insolvent();
     error RegistryAlreadySet();
     error InvalidFollowerSplit();
+    error InsufficientGas();
 
     event Funded(address indexed buyer, address indexed paymentToken, uint256 budget);
     event Activated(uint64 startTime, uint64 endTime, bytes32 metricVersion);
@@ -60,6 +63,7 @@ contract ServiceEscrow is ReentrancyGuard {
     );
     event Claimed(address indexed beneficiary, uint256 amount);
     event ExcessRecovered(uint256 amount);
+    event RegistryRecordFailed();
 
     constructor(MandateTerms memory terms_, address hook_, address vault_, address bootstrapper_) {
         if (
@@ -184,9 +188,18 @@ contract ServiceEscrow is ReentrancyGuard {
         emit Finalized(
             reason, qualified, result.grossEarned, result.platformFee, result.managerPayment, result.buyerRefund
         );
-        if (address(registry) != address(0)) {
-            registry.record(
-                CuratorRegistry.Input({
+        if (address(registry) != address(0)) _record(reason, qualified, result);
+    }
+
+    /// @dev Best effort. The registry is only a reputation log, so a registry that reverts, burns gas
+    /// or has no code must never trap the buyer's budget. The call is gas-capped and its return data is
+    /// never copied. Callers must supply enough gas for the capped call, so settlement cannot be used
+    /// to skip a record by starving it.
+    function _record(State reason, uint64 qualified, ServiceAccounting.Settlement memory result) private {
+        if (gasleft() < RECORD_GAS * 64 / 63 + RECORD_GAS_MARGIN) revert InsufficientGas();
+        bytes memory data = abi.encodeCall(
+            CuratorRegistry.record,
+            (CuratorRegistry.Input({
                     manager: terms.manager,
                     policyVersion: IPillarVaultState(vault).policyVersion(),
                     qualifiedSeconds: qualified,
@@ -196,9 +209,14 @@ contract ServiceEscrow is ReentrancyGuard {
                     platformFee: result.platformFee,
                     grossEarned: result.grossEarned,
                     reason: uint8(reason)
-                })
-            );
+                }))
+        );
+        address target = address(registry);
+        bool ok;
+        assembly ("memory-safe") {
+            ok := call(RECORD_GAS, target, 0, add(data, 0x20), mload(data), 0, 0)
         }
+        if (!ok) emit RegistryRecordFailed();
     }
 
     function previewSettlement() external view returns (ServiceAccounting.Settlement memory result, bool provisional) {
