@@ -2,6 +2,9 @@
   "name": "@pillar/frontend",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "node scripts/next.mjs dev --hostname 127.0.0.1",
     "build": "node scripts/next.mjs build",
