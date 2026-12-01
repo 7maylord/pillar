@@ -23,7 +23,6 @@ jobs:
         with:
           node-version-file: .node-version
       - run: corepack enable
-      - run: pnpm --dir backend install --frozen-lockfile
       - run: pnpm --dir frontend install --frozen-lockfile
       - run: python3 -m unittest discover -s contracts/scripts -p 'test_*.py'
       - run: bash contracts/scripts/bootstrap-deps.sh

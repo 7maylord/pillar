@@ -1,9 +1,9 @@
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createPublicClient,createWalletClient,http,type Abi,type Hex,type Address} from '../../backend/vendor/viem.ts';
-import {anvil} from '../../backend/vendor/viem-chains.ts';
-import {mnemonicToAccount} from '../../backend/vendor/viem-accounts.ts';
-import type {Manifest} from '../../backend/shared/types.ts';
+import {createPublicClient,createWalletClient,http,type Abi,type Hex,type Address} from '../../frontend/vendor/viem.ts';
+import {anvil} from '../../frontend/vendor/viem-chains.ts';
+import {mnemonicToAccount} from '../../frontend/vendor/viem-accounts.ts';
+import type {Manifest} from '../../frontend/shared/types.ts';
 import {CONTRACTS_DIR,REPO_ROOT} from './paths.ts';
 export const rpc=process.env.RPC_HTTP_URL??'http://127.0.0.1:8545';
 export const publicClient=createPublicClient({chain:anvil,transport:http(rpc)});

@@ -15,18 +15,18 @@ import {resolve} from 'node:path';
 import {
   createPublicClient,createWalletClient,http,getAddress,parseEventLogs,parseUnits,
   type Abi,type Address,type Hex
-} from '../../backend/vendor/viem.ts';
-import {privateKeyToAccount} from '../../backend/vendor/viem-accounts.ts';
-import {factoryRelease,verifyFactory} from '../../backend/src/chain/factory-release.ts';
-import {buildMandateCreation} from '../../backend/src/strategy/mandates.ts';
-import {ChainReader} from '../../backend/src/chain/reader.ts';
-import {evaluateRepair} from '../../backend/src/strategy/planner.ts';
-import {Q96,floorTick,liquidityFor,sqrt} from '../../backend/shared/math.ts';
-import type {Manifest} from '../../backend/shared/types.ts';
+} from '../../frontend/vendor/viem.ts';
+import {privateKeyToAccount} from '../../frontend/vendor/viem-accounts.ts';
+import {factoryRelease,verifyFactory} from '../../frontend/src/server/chain/factory-release.ts';
+import {buildMandateCreation} from '../../frontend/src/server/strategy/mandates.ts';
+import {ChainReader} from '../../frontend/src/server/chain/reader.ts';
+import {evaluateRepair} from '../../frontend/src/server/strategy/planner.ts';
+import {Q96,floorTick,liquidityFor,sqrt} from '../../frontend/shared/math.ts';
+import type {Manifest} from '../../frontend/shared/types.ts';
 import {
   PillarFactoryAbi,PillarHookAbi,PillarVaultAbi,ServiceEscrowAbi,FollowerBookAbi,
   PillarLensAbi,PoolSwapTestAbi,TestTokenAbi
-} from '../../backend/abi/index.ts';
+} from '../../frontend/abi/index.ts';
 import {REPO_ROOT} from './paths.ts';
 
 const RPC=process.env.RPC_HTTP_URL??'https://sepolia.unichain.org';

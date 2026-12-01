@@ -6,8 +6,8 @@ import {createPublicClient,createWalletClient,http,erc20Abi,parseUnits,parseEven
 import {mnemonicToAccount} from 'viem/accounts';
 import {foundry} from 'viem/chains';
 
-const {RPC_HTTP_URL:rpc,FRONTEND_ORIGIN:web,NEXT_PUBLIC_READ_API_URL:api,PILLAR_JUDGE_DIR:dir}=process.env;
-for(const endpoint of [rpc,web,api])assert.equal(new URL(endpoint).hostname,'127.0.0.1');
+const {RPC_HTTP_URL:rpc,FRONTEND_ORIGIN:web,PILLAR_JUDGE_DIR:dir}=process.env;
+for(const endpoint of [rpc,web])assert.equal(new URL(endpoint).hostname,'127.0.0.1');
 const client=createPublicClient({chain:foundry,transport:http(rpc),pollingInterval:100});
 assert.equal(await client.getChainId(),31337);
 assert.match(await client.request({method:'web3_clientVersion'}),/anvil/i);
@@ -82,7 +82,9 @@ try{
   await expect(manager.getByRole('button',{name:'Connect wallet'})).toBeVisible({timeout:45000});
   const issuance=await client.getContractEvents({address:m.factory,abi:factoryAbi,eventName:'MandateCreated',fromBlock:0n});
   const created=issuance.find(e=>e.args.escrow.toLowerCase()===escrow.toLowerCase());assert.ok(created);
-  book=created.args.followerBook;await details(created.transactionHash,'Create mandate',0);
+  // Creation is staged: the follower book is attached in a second transaction.
+  const support=(await client.getContractEvents({address:m.factory,abi:factoryAbi,eventName:'SupportAttached',fromBlock:0n})).find(e=>e.args.mandateId===created.args.mandateId);assert.ok(support);
+  book=support.args.followerBook;await details(created.transactionHash,'Create mandate',0);
   const route='/?mandate='+escrow;
   const buyer=await pageFor(1,route),alice=await pageFor(2,route),bob=await pageFor(3,route);
   for(const p of [manager,buyer,alice,bob])await p.getByRole('button',{name:'Connect wallet'}).click();

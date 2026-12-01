@@ -1,11 +1,11 @@
-import {concat,encodeDeployData,getCreate2Address,keccak256,padHex,toHex,type Address,type Hex} from '../../backend/vendor/viem.ts';
+import {concat,encodeDeployData,getCreate2Address,keccak256,padHex,toHex,type Address,type Hex} from '../../frontend/vendor/viem.ts';
 import {readFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {assertLocal,artifact,localAccount,publicClient,receipt,saveManifest,wallet} from './local.ts';
-import {factoryRelease} from '../../backend/src/chain/factory-release.ts';
+import {factoryRelease} from '../../frontend/src/server/chain/factory-release.ts';
 import {REPO_ROOT} from './paths.ts';
-import {sqrt,Q96} from '../../backend/shared/math.ts';
-import type {Manifest} from '../../backend/shared/types.ts';
+import {sqrt,Q96} from '../../frontend/shared/math.ts';
+import type {Manifest} from '../../frontend/shared/types.ts';
 
 await assertLocal();
 const manager=localAccount(0),buyer=localAccount(1),operator=localAccount(2),platform=localAccount(3);

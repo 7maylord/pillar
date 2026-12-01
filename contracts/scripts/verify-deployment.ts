@@ -1,4 +1,4 @@
-import {getAddress} from '../../backend/vendor/viem.ts';
+import {getAddress} from '../../frontend/vendor/viem.ts';
 import {assertLocal,artifact,manifest,publicClient} from './local.ts';
 await assertLocal();const m=await manifest();if(m.chainId!==31337||!m.mock)throw new Error('Expected local mock manifest');
 for(const address of [m.poolManager,m.hook,m.vault,m.escrow,m.deployer,m.lens,m.swapRouter,m.token0.address,m.token1.address]){

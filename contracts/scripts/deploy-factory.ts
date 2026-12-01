@@ -1,11 +1,11 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {createPublicClient,createWalletClient,encodeDeployData,http} from '../../backend/vendor/viem.ts';
-import {factoryRelease,verifyFactory} from '../../backend/src/chain/factory-release.ts';
-import {privateKeyToAccount} from '../../backend/vendor/viem-accounts.ts';
+import {createPublicClient,createWalletClient,encodeDeployData,http} from '../../frontend/vendor/viem.ts';
+import {factoryRelease,verifyFactory} from '../../frontend/src/server/chain/factory-release.ts';
+import {privateKeyToAccount} from '../../frontend/vendor/viem-accounts.ts';
 import {CONTRACTS_DIR,REPO_ROOT} from './paths.ts';
-import type {Address,Hex} from '../../backend/vendor/viem.ts';
+import type {Address,Hex} from '../../frontend/vendor/viem.ts';
 
 const RPC=process.env.RPC_HTTP_URL??'https://unichain-sepolia-rpc.publicnode.com';
 const CHAIN_ID=Number(process.env.CHAIN_ID??1301);

@@ -1,9 +1,9 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
-import {createPublicClient,createWalletClient,http,parseEventLogs,type Address,type Hex} from '../../backend/vendor/viem.ts';
-import {privateKeyToAccount} from '../../backend/vendor/viem-accounts.ts';
-import {PillarFactoryAbi} from '../../backend/abi/index.ts';
-import {factoryRelease,verifyFactory} from '../../backend/src/chain/factory-release.ts';
+import {createPublicClient,createWalletClient,http,parseEventLogs,type Address,type Hex} from '../../frontend/vendor/viem.ts';
+import {privateKeyToAccount} from '../../frontend/vendor/viem-accounts.ts';
+import {PillarFactoryAbi} from '../../frontend/abi/index.ts';
+import {factoryRelease,verifyFactory} from '../../frontend/src/server/chain/factory-release.ts';
 import {REPO_ROOT} from './paths.ts';
 
 const RPC=process.env.RPC_HTTP_URL??'https://unichain-sepolia-rpc.publicnode.com';
