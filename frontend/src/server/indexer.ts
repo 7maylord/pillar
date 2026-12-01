@@ -5,6 +5,9 @@ import {json,type Manifest} from '../../shared/types.ts';
 const abi=[...PillarHookAbi,...PillarVaultAbi,...ServiceEscrowAbi,...PillarDeployerAbi,...PillarFactoryAbi,...CuratorRegistryAbi,...FollowerBookAbi];
 // Public RPCs cap eth_getLogs by block range (publicnode: 50,000) and by address count (10).
 const MAX_RANGE=50_000n,MAX_ADDRESSES=10,CONCURRENCY=6;
+// A scan may issue at most this many eth_getLogs calls (including retries) or plan this many jobs, so a
+// misbehaving RPC cannot turn one request into thousands. A learned span is re-probed after the TTL.
+const MAX_CALLS_PER_SCAN=600,MAX_JOBS_PER_SCAN=2_000,LEARNED_SPAN_TTL_MS=10*60_000;
 // Logs this close to the scanned head are fetched again on the next call, so a shallow reorg heals.
 const REORG_WINDOW=64n;
 
@@ -17,6 +20,15 @@ const parse=(logs:Log[])=>parseEventLogs({abi,logs,strict:false}).filter(l=>l.ev
 const max=(a:bigint,b:bigint)=>a>b?a:b;
 
 class Pruned extends Error{}
+/** Splitting is justified only by a message saying the span or result is too big; rate limits and faults never are. */
+function isRangeError(error:unknown){
+  const e=error as {status?:number;code?:number;details?:string;shortMessage?:string;message?:string;cause?:{status?:number;code?:number;message?:string}};
+  const status=e?.status??e?.cause?.status;
+  if(status===429||(typeof status==='number'&&status>=500))return false;
+  const text=[e?.details,e?.shortMessage,e?.message,e?.cause?.message].filter(Boolean).join(' ');
+  if(/rate.?limit|too many requests|timeout|timed out|capacity|unavailable/i.test(text))return false;
+  return /block range|range|too many results|more than \d+ results|response size|too large|limit exceeded for blocks/i.test(text);
+}
 const isPruned=(error:unknown)=>/pruned|history unavailable|missing trie node/i.test(String((error as {details?:string})?.details??(error as Error)?.message??''));
 
 async function pool<T,R>(items:T[],work:(item:T)=>Promise<R>):Promise<R[]>{
@@ -40,6 +52,7 @@ export class LogIndex{
   private stamps=new Map<string,number>();
   // Largest eth_getLogs span the RPC has accepted. Providers differ (publicnode 50,000; free tiers as low as 10).
   private maxRange=MAX_RANGE;
+  private learnedAt=0;
   constructor(readonly client:PublicClient,readonly manifest:Manifest,readonly options:{confirmations?:number;startBlock?:bigint;factory?:Address}={}){}
   get factory(){return this.options.factory;}
 
@@ -49,18 +62,22 @@ export class LogIndex{
     return this.lastIndexed=head>depth?head-depth:0n;
   }
 
-  /** Fetches a block range, halving it when the RPC rejects the span, and remembers the span that worked. */
-  private async getLogsSplit(address:Address[],from:bigint,to:bigint):Promise<Log[]>{
-    try{return await this.client.getLogs({address,fromBlock:from,toBlock:to});}
-    catch(error){
+  /**
+   * Fetches a block range, halving it while the RPC says the span is too big. The span that finally
+   * works is remembered, but only once it has actually succeeded.
+   */
+  private async getLogsSplit(address:Address[],from:bigint,to:bigint,budget:{left:number},retried=false):Promise<Log[]>{
+    if(--budget.left<0)throw new Error('Log scan exceeded its request budget; use an RPC with a larger eth_getLogs range or raise INDEXER_START_BLOCK');
+    const span=to-from+1n;
+    try{
+      const logs=await this.client.getLogs({address,fromBlock:from,toBlock:to});
+      if(retried&&span<this.maxRange){this.maxRange=span;this.learnedAt=Date.now();}
+      return logs;
+    }catch(error){
       if(isPruned(error))throw new Pruned();
-      const status=(error as {status?:number}).status,span=to-from+1n;
-      // Rate limiting and server faults are not range problems; shrinking the span would only multiply requests.
-      if(span<=1n||status===429||(status!==undefined&&status>=500))throw error;
-      const half=span/2n;
-      if(half<this.maxRange)this.maxRange=half;
-      const mid=from+half-1n;
-      return [...await this.getLogsSplit(address,from,mid),...await this.getLogsSplit(address,mid+1n,to)];
+      if(span<=1n||!isRangeError(error))throw error;
+      const half=span/2n,mid=from+half-1n;
+      return [...await this.getLogsSplit(address,from,mid,budget,true),...await this.getLogsSplit(address,mid+1n,to,budget,true)];
     }
   }
 
@@ -74,14 +91,17 @@ export class LogIndex{
       const entry=this.scans.get(key)??{scanned:from-1n,logs:[]};
       const resume=entry.scanned<from?from:max(from,entry.scanned-REORG_WINDOW+1n);
       if(resume>head)return entry.logs;
+      if(this.maxRange<MAX_RANGE&&Date.now()-this.learnedAt>LEARNED_SPAN_TTL_MS)this.maxRange=MAX_RANGE;
       const ranges:[bigint,bigint][]=[];
       const width=this.maxRange;
       for(let start=resume;start<=head;start+=width)ranges.push([start,start+width-1n<head?start+width-1n:head]);
       const groups:Address[][]=[];
       for(let i=0;i<addresses.length;i+=MAX_ADDRESSES)groups.push(addresses.slice(i,i+MAX_ADDRESSES));
       const jobs=ranges.flatMap(range=>groups.map(group=>({group,range})));
+      if(jobs.length>MAX_JOBS_PER_SCAN)throw new Error('Log scan is too large for this RPC; use one with a larger eth_getLogs range or raise INDEXER_START_BLOCK');
+      const budget={left:MAX_CALLS_PER_SCAN};
       const fetched=(await pool(jobs,async({group,range})=>{
-        try{return await this.getLogsSplit(group,range[0],range[1]);}
+        try{return await this.getLogsSplit(group,range[0],range[1],budget);}
         catch(error){if(error instanceof Pruned){this.prunedThrough=max(this.prunedThrough,range[1]);return [];}throw error;}
       })).flat();
       const logs=[...entry.logs.filter(l=>l.blockNumber!==null&&l.blockNumber<resume),...parse(fetched)];

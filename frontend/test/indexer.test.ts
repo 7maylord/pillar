@@ -99,3 +99,27 @@ test('rate limiting is surfaced, not mistaken for a range limit',async()=>{
   await assert.rejects(new LogIndex(rpc.client,manifest,{factory}).factoryMandates(),/Too Many/);
   assert.equal(calls,1,'no splitting storm on a 429');
 });
+
+test('only a message about an oversized range triggers splitting; other faults are surfaced after one call',async()=>{
+  for(const message of ['internal error','execution timeout','request rate limit exceeded']){
+    const rpc=fake(100n,[]);let calls=0;
+    rpc.client.getLogs=async()=>{calls++;throw new Error(message);};
+    await assert.rejects(new LogIndex(rpc.client,manifest,{factory}).factoryMandates());
+    assert.equal(calls,1,message+' must not be split');
+  }
+});
+
+test('an RPC that only serves one-block spans exhausts the per-scan budget instead of looping on',async()=>{
+  const rpc=fake(40_000n,[]);let calls=0;
+  rpc.client.getLogs=async({fromBlock,toBlock}:{fromBlock:bigint;toBlock:bigint})=>{calls++;if(toBlock>fromBlock)throw new Error('exceed maximum block range');return [];};
+  await assert.rejects(new LogIndex(rpc.client,manifest,{factory}).factoryMandates(),/request budget/);
+  assert.ok(calls<=600,'bounded by the per-scan budget, was '+calls);
+});
+
+test('a scan that would need thousands of jobs is refused up front',async()=>{
+  const rpc=fake(10_000_000n,[],10n);
+  const index=new LogIndex(rpc.client,manifest,{factory});
+  (index as any).maxRange=10n;(index as any).learnedAt=Date.now();
+  await assert.rejects(index.factoryMandates(),/too large/);
+  assert.equal(rpc.calls.length,0,'nothing was requested');
+});
