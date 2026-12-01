@@ -62,18 +62,26 @@ export function createApi({config,reader,index,keeper,verify=verifyFactory}:Deps
     }));
     return out.sort((a,b)=>a.id-b.id);
   }
-  const confirmedRecords=new Set<string>();
+  // The log only says where to look (registry, manager, epoch). Everything returned is the registry's own record.
+  type OnchainRecord={registry:string;manager:string;epoch:number;policyVersion:number;qualifiedSeconds:number;mandatedSeconds:number;repairs:number;managerPayment:string;platformFee:string;grossEarned:string;reason:number};
+  const confirmedRecords=new Map<string,OnchainRecord>();
   async function verifiedRecords(){
     const records=await index.curatorRecords(verifiedMandates());
     const checked=await Promise.all(records.map(async r=>{
-      const key=`${r.registry}:${r.epoch}`;
-      if(confirmedRecords.has(key))return r;
+      const key=`${r.registry}:${r.manager}:${r.epoch}`.toLowerCase();
+      const cached=confirmedRecords.get(key);
+      if(cached)return {...cached,blockNumber:r.blockNumber};
       const count=Number(await reader.client.readContract({address:r.registry,abi:CuratorRegistryAbi,functionName:'count',args:[r.manager]}));
       for(let i=0;i<Math.min(count,50);i++){
-        const at=await reader.client.readContract({address:r.registry,abi:CuratorRegistryAbi,functionName:'at',args:[r.manager,BigInt(i)]}) as {epoch:bigint|number|string;qualifiedSeconds:bigint|number|string;managerPayment:bigint|number|string};
-        if(Number(at.epoch)===r.epoch&&Number(at.qualifiedSeconds)===r.qualifiedSeconds&&String(at.managerPayment)===String(r.managerPayment)){confirmedRecords.add(key);return r;}
+        const at=await reader.client.readContract({address:r.registry,abi:CuratorRegistryAbi,functionName:'at',args:[r.manager,BigInt(i)]}) as Record<string,bigint|number|string>;
+        if(Number(at.epoch)!==r.epoch)continue;
+        const onchain:OnchainRecord={registry:r.registry,manager:String(at.manager).toLowerCase(),epoch:Number(at.epoch),policyVersion:Number(at.policyVersion),
+          qualifiedSeconds:Number(at.qualifiedSeconds),mandatedSeconds:Number(at.mandatedSeconds),repairs:Number(at.repairs),
+          managerPayment:String(at.managerPayment),platformFee:String(at.platformFee),grossEarned:String(at.grossEarned),reason:Number(at.reason)};
+        confirmedRecords.set(key,onchain);
+        return {...onchain,blockNumber:r.blockNumber};
       }
-      console.warn('ignoring a log-derived curator record that its registry does not confirm',{epoch:r.epoch});
+      console.warn('ignoring a log-derived curator record that its registry does not contain',{epoch:r.epoch});
       return undefined;
     }));
     return checked.filter((r):r is NonNullable<typeof r>=>Boolean(r));

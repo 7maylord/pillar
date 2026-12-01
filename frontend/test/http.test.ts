@@ -41,7 +41,7 @@ test('curator leaderboard aggregates on-chain records by manager',async()=>{
   const records=[{registry,epoch:1,blockNumber:10,manager:managerA,policyVersion:1,qualifiedSeconds:3000,repairs:2,managerPayment:'95000000',platformFee:'5000000',reason:4},
     {registry,epoch:2,blockNumber:20,manager:managerA,policyVersion:2,qualifiedSeconds:1000,repairs:1,managerPayment:'100',platformFee:'10',reason:5},
     {registry,epoch:3,blockNumber:30,manager:managerB,policyVersion:1,qualifiedSeconds:8000,repairs:0,managerPayment:'0',platformFee:'0',reason:4}];
-  const registryClient={readContract:async({functionName,args}:any)=>{const mine=records.filter(r=>r.manager===args[0]);return functionName==='count'?BigInt(mine.length):mine[Number(args[1])];}};
+  const registryClient={readContract:async({functionName,args}:any)=>{const mine=records.filter(r=>r.manager===args[0]);const full=(r:any)=>({platformFee:'0',grossEarned:'0',mandatedSeconds:0,...r});return functionName==='count'?BigInt(mine.length):full(mine[Number(args[1])]);}};
   const body=await api({lastIndexed:30n,curatorRecords:async()=>records},{},registryClient).curators();
   assert.equal(body.records.length,3);assert.equal(body.leaders[0].manager,managerB);
   const a=body.leaders.find(x=>x.manager===managerA)!;
@@ -66,4 +66,16 @@ test('log data that the primary RPC contradicts is dropped: forged mandates and 
   const forged=[{registry:'0x00000000000000000000000000000000000000c0',epoch:1,blockNumber:1,manager:'0x00000000000000000000000000000000000000a1',policyVersion:1,qualifiedSeconds:99999,repairs:0,managerPayment:'1',platformFee:'0',reason:4}];
   const leaders=await api({lastIndexed:1n,curatorRecords:async()=>forged},{},client).curators();
   assert.deepEqual(leaders.records,[],'a record the registry does not contain cannot enter the leaderboard');
+});
+
+test('curator entries are the registry\'s own values: log fields the registry disagrees with are overwritten, not trusted',async()=>{
+  const registry='0x00000000000000000000000000000000000000c0',manager='0x00000000000000000000000000000000000000a1';
+  const fromLog=[{registry,epoch:1,blockNumber:7,manager,policyVersion:9,qualifiedSeconds:3000,repairs:99,managerPayment:'5000',platformFee:'999999',reason:4}];
+  const onchain={epoch:1n,manager,policyVersion:1,qualifiedSeconds:3000n,mandatedSeconds:3600n,repairs:2n,managerPayment:5000n,platformFee:250n,grossEarned:5250n,reason:4};
+  const client={readContract:async({functionName}:any)=>functionName==='count'?1n:onchain};
+  const a=api({lastIndexed:7n,curatorRecords:async()=>fromLog},{},client);
+  for(let round=0;round<2;round++){ // second round is served from the cache and must be identical
+    const [r]=(await a.curators()).records as any[];
+    assert.equal(r.repairs,2);assert.equal(r.platformFee,'250');assert.equal(r.policyVersion,1);assert.equal(r.blockNumber,7);
+  }
 });
