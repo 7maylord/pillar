@@ -4,7 +4,7 @@ import {handle,HttpError} from '../../../../server/api.ts';
 
 export const maxDuration=60;
 
-// Vercel Cron calls this with `Authorization: Bearer $CRON_SECRET`. The keeper spends gas, so an
+// The keeper workflow (or Vercel Cron) calls this with `Authorization: Bearer $CRON_SECRET`. The keeper spends gas, so an
 // enabled keeper refuses every caller that cannot present the secret.
 function authorized(request:Request){
   if(process.env.KEEPER_ENABLED!=='true')return true;
