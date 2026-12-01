@@ -29,7 +29,22 @@ flow can bind any address) therefore cannot strand the buyer's budget. Callers m
 enough gas for the capped call, otherwise `finalize` reverts with `InsufficientGas`, so a
 settler cannot skip a record by starving it. Four regression tests cover this.
 
+Factory access control: `createMandate`, `createMandateCore` and `attachSupport` accept only the
+mandate's named manager. Without this, a stranger could name a victim as manager and write cancelled
+epochs into their curator record, copy a pending creation to squat its addresses, or front-run
+`attachSupport` to fix the 10% follower split and enroll as its only follower. Regression tests cover
+each case.
+
 Residual risks:
+
+- Follower capacity is a fixed 10,000 payment-token units per mandate. Each mandate has its own
+  registry, which holds a record only after settlement, when enrollment is already closed, so
+  reputation-based capacity growth cannot take effect. It needs a shared registry across mandates.
+- A buyer who funds a factory mandate between its two creation transactions leaves the escrow
+  unable to attach support (the follower split can be set only while unfunded). No funds are at
+  risk, since the buyer can cancel, and the app blocks funding until support is attached.
+- The keeper repairs only the reference mandate's vault; a factory mandate's manager (or an
+  operator they set) repairs it from the dashboard.
 
 - The metric certifies local pool-curve capacity, not external fair value or an
   all-in execution quote. Spot manipulation can still make locally valid depth

@@ -15,7 +15,7 @@ EIP-170 size limit. See `../PILLAR_README_PRD_TRD.md` for the specification and
 | `src/PillarFactory.sol` | Long-lived CREATE2 factory for unlimited mandate stacks |
 | `src/PillarDeployer.sol` | Original one-shot local bootstrap (kept for the local Anvil demo) |
 | `src/CuratorRegistry.sol` | Append-only per-manager epoch records |
-| `src/FollowerBook.sol` | Pro-rata follower shares, service-yield distribution, registry-gated capacity |
+| `src/FollowerBook.sol` | Pro-rata follower shares, service-yield distribution, fixed 10,000-unit enrollment cap |
 | `src/PillarLens.sol` | Read-only pricing helper used by the planner and UI |
 | `src/TestToken.sol` | Permissionless-mint mock asset for testnet beta |
 | `src/LocalToken.sol` | Local Anvil mock with owner-only mint and transfer guards |
