@@ -266,11 +266,12 @@ deploy together; nothing else needs hosting. Set the variables from
 - The factory release (`frontend/abi/release.ts`) and Unichain Sepolia deployment
   records (`frontend/deployments/`) are committed, so the build needs no Foundry
   output. After a contract change run `pnpm abi:export` and commit the result.
-- The keeper is optional (`KEEPER_ENABLED`). Something must call
-  `GET /api/cron/keeper` with `Authorization: Bearer $CRON_SECRET`: an external
-  scheduler (for example cron-job.org), Vercel Cron (sub-daily needs Pro), or
-  `.github/workflows/keeper.yml` (manual by default; scheduling is free only in
-  public repos).
+- The keeper is optional (`KEEPER_ENABLED`). It runs when something calls
+  `GET /api/cron/keeper`. Use [cron-job.org](https://cron-job.org): create a job with
+  URL `https://<your-app>/api/cron/keeper`, schedule every 1 minute, method GET, and
+  a request header `Authorization: Bearer <CRON_SECRET>`. Set `KEEPER_ENABLED=true`,
+  `KEEPER_PRIVATE_KEY` and `CRON_SECRET` in Vercel first; without the matching header
+  the route returns 401.
 
 ## Command reference
 
