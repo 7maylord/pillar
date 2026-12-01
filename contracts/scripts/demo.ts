@@ -15,7 +15,7 @@ const max=await publicClient.readContract({address:m.vault,abi:vault.abi,functio
 let insufficientInventory=false;try{await publicClient.simulateContract({account:operator.account,address:m.vault,abi:vault.abi,functionName:'rebalance',args:[{...plan,targets:[{...plan.targets[0],liquidity:max}]}]});}catch{insufficientInventory=true;}
 if(!insufficientInventory)throw new Error('The insufficient-inventory demonstration unexpectedly simulated successfully');
 // Public Anvil account 2 key; assertLocal above rejects any non-local/non-Anvil RPC.
-const operatorKey='0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a' as const;const keeperConfig:Config={rpcUrl:rpc,manifest:m,confirmations:0,keeperEnabled:true,keeperPrivateKey:operatorKey};const keeper=new Keeper(publicClient as any,reader,keeperConfig);
+const operatorKey='0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a' as const;const keeperConfig:Config={rpcUrl:rpc,logsRpcUrl:rpc,manifest:m,confirmations:0,keeperEnabled:true,keeperPrivateKey:operatorKey};const keeper=new Keeper(publicClient as any,reader,keeperConfig);
 await nextBlockAt(start+1200n);const repair=await keeper.cycle();if(typeof repair!=='string'||!repair.startsWith('0x'))throw new Error(`Keeper did not broadcast a repair: ${repair}`);transactions.repair=repair as Hex;const repairReceipt=await receipt(transactions.repair);
 if(repairReceipt.status!=='success')throw new Error(`Keeper repair reverted: ${repairReceipt.status}`);depth=await publicClient.readContract({address:m.hook,abi:hook.abi,functionName:'getDepth'}) as typeof depth;if(!depth[2])throw new Error('Repair did not restore service');
 await mineAt(start+3600n);transactions.finalize=await write(manager,m.escrow,escrow.abi,'finalize');

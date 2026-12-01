@@ -263,6 +263,10 @@ deploy together; nothing else needs hosting. Set the variables from
 
 - The app is stateless. It reads the chain directly and each warm instance caches
   its log scans; there is no database to provision.
+- Log scans need an RPC with a wide `eth_getLogs` range. Free Alchemy caps it at 10
+  blocks, which cannot scan the chain; set `LOGS_RPC_HTTP_URL` to a provider with a
+  wide range (publicnode allows 50,000 blocks but keeps ~15 hours of history) or
+  upgrade the main RPC. Contract reads work on any RPC.
 - The factory release (`frontend/abi/release.ts`) and Unichain Sepolia deployment
   records (`frontend/deployments/`) are committed, so the build needs no Foundry
   output. After a contract change run `pnpm abi:export` and commit the result.

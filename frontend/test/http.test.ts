@@ -45,3 +45,10 @@ test('curator leaderboard aggregates on-chain records by manager',async()=>{
   const a=body.leaders.find(x=>x.manager===managerA)!;
   assert.equal(a.epochs,2);assert.equal(a.qualifiedSeconds,4000);assert.equal(a.managerPayment,95000100n);
 });
+
+test('server logs never contain the RPC URL, which carries the provider API key',async()=>{
+  const lines:unknown[][]=[];const original=console.error;console.error=(...a:unknown[])=>{lines.push(a);};
+  try{await failure(Object.assign(new Error('HTTP request failed.\n\nURL: https://rpc.example/v2/SECRETKEY\nRequest body: {}'),{shortMessage:'RPC Request failed.',details:'rate limited'}));}
+  finally{console.error=original;}
+  assert.ok(lines.length>0);assert.ok(!JSON.stringify(lines).includes('SECRETKEY'),'the key must not reach the logs');
+});

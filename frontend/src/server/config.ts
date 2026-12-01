@@ -5,7 +5,7 @@ import type {Manifest} from '../../shared/types.ts';
 import manifest1301 from '../../deployments/1301.json';
 import factory1301 from '../../deployments/factory-1301.json';
 
-export type Config={rpcUrl:string;manifest:Manifest;confirmations:number;startBlock?:bigint;factory?:Address;
+export type Config={rpcUrl:string;logsRpcUrl:string;manifest:Manifest;confirmations:number;startBlock?:bigint;factory?:Address;
   keeperEnabled:boolean;keeperPrivateKey?:Hex;maxGasPrice?:bigint};
 type FactoryRecord={chainId:number;address:string;deploymentBlock:string;factoryRuntimeHash?:string};
 
@@ -37,7 +37,9 @@ export function loadConfig(env=process.env):Config{
   const verifiedRecord=record?.chainId===manifest.chainId&&record?.factoryRuntimeHash?record:undefined;
   const factory=env.FACTORY_ADDRESS||manifest.factory||verifiedRecord?.address;
   const firstBlock=verifiedRecord?.address?.toLowerCase()===factory?.toLowerCase()?verifiedRecord?.deploymentBlock:undefined;
-  return {rpcUrl:env.RPC_HTTP_URL??env.NEXT_PUBLIC_RPC_HTTP_URL??'http://127.0.0.1:8545',manifest,confirmations,
+  const rpcUrl=env.RPC_HTTP_URL??env.NEXT_PUBLIC_RPC_HTTP_URL??'http://127.0.0.1:8545';
+  // Log scans need a wide eth_getLogs range (free tiers cap it at ~10 blocks); reads do not. Defaults to the main RPC.
+  return {rpcUrl,logsRpcUrl:env.LOGS_RPC_HTTP_URL||rpcUrl,manifest,confirmations,
     startBlock:env.INDEXER_START_BLOCK?BigInt(env.INDEXER_START_BLOCK):firstBlock?BigInt(firstBlock):undefined,
     factory:factory?getAddress(factory):undefined,keeperEnabled,keeperPrivateKey,
     maxGasPrice:env.KEEPER_MAX_GAS_PRICE_WEI?BigInt(env.KEEPER_MAX_GAS_PRICE_WEI):undefined};

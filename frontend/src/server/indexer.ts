@@ -67,7 +67,7 @@ export class LogIndex{
    * works is remembered, but only once it has actually succeeded.
    */
   private async getLogsSplit(address:Address[],from:bigint,to:bigint,budget:{left:number},retried=false):Promise<Log[]>{
-    if(--budget.left<0)throw new Error('Log scan exceeded its request budget; use an RPC with a larger eth_getLogs range or raise INDEXER_START_BLOCK');
+    if(--budget.left<0)throw new Error('Log scan exceeded its request budget; set LOGS_RPC_HTTP_URL to an RPC with a larger eth_getLogs range, or raise INDEXER_START_BLOCK');
     const span=to-from+1n;
     try{
       const logs=await this.client.getLogs({address,fromBlock:from,toBlock:to});
@@ -98,7 +98,7 @@ export class LogIndex{
       const groups:Address[][]=[];
       for(let i=0;i<addresses.length;i+=MAX_ADDRESSES)groups.push(addresses.slice(i,i+MAX_ADDRESSES));
       const jobs=ranges.flatMap(range=>groups.map(group=>({group,range})));
-      if(jobs.length>MAX_JOBS_PER_SCAN)throw new Error('Log scan is too large for this RPC; use one with a larger eth_getLogs range or raise INDEXER_START_BLOCK');
+      if(jobs.length>MAX_JOBS_PER_SCAN)throw new Error('Log scan is too large for this RPC; set LOGS_RPC_HTTP_URL to one with a larger eth_getLogs range, or raise INDEXER_START_BLOCK');
       const budget={left:MAX_CALLS_PER_SCAN};
       const fetched=(await pool(jobs,async({group,range})=>{
         try{return await this.getLogsSplit(group,range[0],range[1],budget);}

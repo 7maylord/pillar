@@ -18,7 +18,9 @@ export const respond=(value:unknown,status=200,cache='public, s-maxage=3, stale-
 /** Maps thrown errors to a response. Only deliberate HttpErrors expose their message: RPC errors can embed provider URLs. */
 export function failure(error:unknown){
   if(error instanceof HttpError)return respond({error:error.message},error.status,'no-store');
-  console.error(error);
+  // Never log the raw error: viem embeds the RPC URL, which usually carries the provider API key.
+  const e=error as {name?:string;shortMessage?:string;message?:string;details?:string;status?:number;code?:number};
+  console.error('api error',{name:e?.name,message:e?.shortMessage??String(e?.message??'').split('\n')[0],details:e?.details,status:e?.status,code:e?.code});
   return respond({error:'Internal error'},500,'no-store');
 }
 
