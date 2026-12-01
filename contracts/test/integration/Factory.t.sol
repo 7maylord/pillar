@@ -205,4 +205,47 @@ contract FactoryTest is Test {
         assertEq(address(req.key.hooks).code.length, 0);
         assertEq(factory.mandateCount(), 0);
     }
+
+    // Only the named manager may create a mandate in their name; otherwise anyone could write cancelled
+    // epochs into a victim's curator record or front-run (and so squat) a pending creation.
+    function test_OnlyTheNamedManagerCanCreateAMandate() public {
+        Request memory req = _request(180, 12000e6);
+        bytes[5] memory codes = _codes();
+        bytes[3] memory coreCodes = [codes[0], codes[1], codes[2]];
+        bytes32[3] memory coreSalts = [req.salts[0], req.salts[1], req.salts[2]];
+        vm.startPrank(address(0xBAD));
+        vm.expectRevert(PillarFactory.Unauthorized.selector);
+        factory.createMandate(codes, req.salts, req.key, PRICE, req.terms, 1000, req.policy);
+        vm.expectRevert(PillarFactory.Unauthorized.selector);
+        factory.createMandateCore(coreCodes, coreSalts, req.key, PRICE, req.terms, req.policy);
+        vm.stopPrank();
+        assertEq(factory.mandateCount(), 0);
+        factory.createMandateCore(coreCodes, coreSalts, req.key, PRICE, req.terms, req.policy);
+        assertEq(factory.mandateCount(), 1);
+    }
+
+    // The follower split is the manager's own payment: a stranger who attaches support first would
+    // choose it (up to 10%) and could then enroll as the only follower to collect it.
+    function test_OnlyTheManagerCanAttachSupportAndChooseTheFollowerSplit() public {
+        Request memory req = _request(180, 12000e6);
+        bytes[5] memory codes = _codes();
+        factory.createMandateCore(
+            [codes[0], codes[1], codes[2]],
+            [req.salts[0], req.salts[1], req.salts[2]],
+            req.key,
+            PRICE,
+            req.terms,
+            req.policy
+        );
+        bytes[2] memory supportCodes = [codes[3], codes[4]];
+        bytes32[2] memory supportSalts = [req.salts[3], req.salts[4]];
+        vm.prank(address(0xBAD));
+        vm.expectRevert(PillarFactory.Unauthorized.selector);
+        factory.attachSupport(1, supportCodes, supportSalts, req.key, 1000);
+        (,,, address registry,,,) = factory.mandates(1);
+        assertEq(registry, address(0), "a stranger's attempt attached nothing");
+        factory.attachSupport(1, supportCodes, supportSalts, req.key, 0);
+        (,, address escrow,,,,) = factory.mandates(1);
+        assertEq(ServiceEscrow(escrow).followerBps(), 0, "the manager's own split stands");
+    }
 }

@@ -44,6 +44,7 @@ contract PillarFactory {
     error UnapprovedComponent(uint256 index);
     error UnknownMandate();
     error SupportAlreadyAttached();
+    error Unauthorized();
 
     constructor(IPoolManager poolManager_, bytes32[5] memory approvedHashes) {
         if (address(poolManager_).code.length == 0) revert InvalidMandate();
@@ -68,7 +69,9 @@ contract PillarFactory {
     );
     event SupportAttached(uint256 indexed mandateId, address registry, address followerBook);
 
-    /// @notice Create a complete mandate stack using approved creation bytecode without constructor arguments. Order:
+    /// @notice Create a complete mandate stack using approved creation bytecode without constructor arguments. Only the
+    /// named manager may create a mandate in their name, which stops third parties from writing records against them.
+    /// Order:
     /// [hook, vault, escrow, registry, followerBook]. `salts` order matches.
     function createMandate(
         bytes[5] calldata creationCodes,
@@ -79,6 +82,7 @@ contract PillarFactory {
         uint16 followerBps,
         Policy.Config calldata policy
     ) external returns (address hookAddress, address vaultAddress, address escrowAddress) {
+        if (msg.sender != terms.manager) revert Unauthorized();
         if (
             terms.manager == address(0) || terms.buyer == address(0) || terms.paymentToken.code.length == 0
                 || terms.durationSeconds < MIN_DURATION || terms.durationSeconds > MAX_DURATION || terms.budget == 0
@@ -165,6 +169,7 @@ contract PillarFactory {
         MandateTerms calldata terms,
         Policy.Config calldata policy
     ) external returns (address hookAddress, address vaultAddress, address escrowAddress) {
+        if (msg.sender != terms.manager) revert Unauthorized();
         _validateInputs(creationCodes.length, key, terms);
         for (uint256 i; i < creationCodes.length; ++i) {
             if (keccak256(creationCodes[i]) != approvedCreationCodeHashes[i]) revert UnapprovedComponent(i);
@@ -218,6 +223,9 @@ contract PillarFactory {
     ) external returns (address registryAddress, address followerAddress) {
         Mandate memory mandate = mandates[mandateId];
         if (mandate.escrow == address(0) || PoolId.unwrap(key.toId()) != mandate.poolId) revert UnknownMandate();
+        // The follower split is the manager's own payment. Anyone else choosing it would let them
+        // front-run this call and become the sole follower of a split the manager never offered.
+        if (msg.sender != mandate.manager) revert Unauthorized();
         if (mandate.registry != address(0)) revert SupportAlreadyAttached();
         if (followerBps > 1000) revert InvalidMandate();
         for (uint256 i; i < creationCodes.length; ++i) {
