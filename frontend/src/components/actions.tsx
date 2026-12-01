@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';import {createPublicClient,createWalletClient,custom,erc20Abi,http,parseUnits,type Address} from 'viem';
 import {PillarVaultAbi,ServiceEscrowAbi,FollowerBookAbi,PillarLensAbi,PoolSwapTestAbi} from '../../abi/index';
-import {appChain,chainHex} from '../lib/chain';
+import {appChain,ensureChain} from '../lib/chain';
 import {floorTick,liquidityFor} from '../../shared/math';
 import {actionError} from '../../shared/errors';
 import {lifecycleTiming} from '../../shared/lifecycle';
@@ -17,8 +17,8 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
     return ()=>{provider?.removeListener?.('accountsChanged',changed);};
   },[]);
   const [amount0,setAmount0]=useState('1000'),[amount1,setAmount1]=useState('1000'),[nextOperator,setNextOperator]=useState('');
-  const rpc=process.env.NEXT_PUBLIC_RPC_HTTP_URL??'http://127.0.0.1:8545',chain=appChain(Number(s.chainId),rpc),target=chainHex(Number(s.chainId));
-  const connect=async()=>{if(!window.ethereum)throw new Error('Install an injected wallet');const [a]=await window.ethereum.request({method:'eth_requestAccounts'}) as Address[];const current=await window.ethereum.request({method:'eth_chainId'});if(current!==target)await window.ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:target}]});setAccount(a);return a;};
+  const rpc=process.env.NEXT_PUBLIC_RPC_HTTP_URL??'http://127.0.0.1:8545',chain=appChain(Number(s.chainId),rpc);
+  const connect=async()=>{if(!window.ethereum)throw new Error('Install an injected wallet');const [a]=await window.ethereum.request({method:'eth_requestAccounts'}) as Address[];await ensureChain(window.ethereum,chain);setAccount(a);return a;};
   const send=async(address:Address,abi:any,functionName:string,args:any[]=[])=>{setBusy(true);try{setStatus('Waiting for wallet…');const a=await connect();const wallet=createWalletClient({account:a,chain,transport:custom(window.ethereum!)});const client=createPublicClient({chain,transport:http(rpc)});const {request}=await client.simulateContract({account:a,address,abi,functionName,args});const hash=await wallet.writeContract(request);let confirmed=hash;setStatus('Pending confirmation…');const receipt=await client.waitForTransactionReceipt({hash,onReplaced:r=>{confirmed=r.transaction.hash;setStatus(`Transaction ${r.reason}: ${confirmed.slice(0,10)}…`);}});if(receipt.status!=='success'||receipt.to?.toLowerCase()!==address.toLowerCase())throw new Error('Transaction failed');setStatus(`Confirmed ${confirmed}`);refresh();}catch(e){setStatus(actionError(e));}finally{setBusy(false);}};
   const same=(a:string|undefined)=>Boolean(a&&account&&a.toLowerCase()===account.toLowerCase());
   const isManager=same(s.terms.manager),isBuyer=same(s.terms.buyer),canRepair=isManager||same(s.operator);
@@ -50,6 +50,8 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
   const amounts=()=>[parseUnits(amount0||'0',s.assets.token0.decimals),parseUnits(amount1||'0',s.assets.token1.decimals)];
   const withAmounts=(action:(values:bigint[])=>void)=>{try{action(amounts());}catch{setStatus('Enter valid non-negative token amounts');}};
   const setup=s.state<2,active=s.state===2,ended=s.state>=3;
+  // A factory mandate is created in two transactions; funding before the second would strand its follower book.
+  const incomplete=Boolean(s.followerActions&&!s.addresses.followerBook);
   const hasPosition=s.positions.some((p:any)=>BigInt(p.range.liquidity)>0n);
   const book=s.addresses.followerBook&&s.followerActions;
   const managerAmounts=<div className="amount-pair">{[s.assets.token0,s.assets.token1].map((asset,i)=>
@@ -65,9 +67,9 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
     <div className="tx-status" role="status">{status}</div>
     <fieldset className="flow-controls" disabled={busy}>
     {setup&&<>
-      <div className="flow-stage"><h3>Fund the budget</h3><p>{s.funded?'The buyer has funded the escrow.':'The buyer approves the payment token, then funds the service budget.'}</p>
-        {!s.funded&&<div className="action-grid"><button disabled={!isBuyer||!timing.fundingOpen} onClick={()=>send(s.assets.payment.address,erc20Abi,'approve',[s.addresses.escrow,BigInt(s.terms.budget)])}>1. Approve budget</button>
-        <button disabled={!isBuyer||!timing.fundingOpen} onClick={()=>send(s.addresses.escrow,ServiceEscrowAbi,'fund')}>2. Fund mandate</button></div>}
+      <div className="flow-stage"><h3>Fund the budget</h3><p>{s.funded?'The buyer has funded the escrow.':incomplete?'Setup is incomplete: the manager must finish attaching the curator registry and follower book before the buyer funds.':'The buyer approves the payment token, then funds the service budget.'}</p>
+        {!s.funded&&<div className="action-grid"><button disabled={!isBuyer||!timing.fundingOpen||incomplete} onClick={()=>send(s.assets.payment.address,erc20Abi,'approve',[s.addresses.escrow,BigInt(s.terms.budget)])}>1. Approve budget</button>
+        <button disabled={!isBuyer||!timing.fundingOpen||incomplete} onClick={()=>send(s.addresses.escrow,ServiceEscrowAbi,'fund')}>2. Fund mandate</button></div>}
       </div>
       {book&&<div className="flow-stage"><h3>Enroll followers <small>Optional</small></h3><p>Each follower connects their own wallet, approves a deposit and joins before activation.</p>
         <label>Follower amount ({s.assets.payment.symbol})<input value={stake} onChange={e=>setStake(e.target.value)}/></label>

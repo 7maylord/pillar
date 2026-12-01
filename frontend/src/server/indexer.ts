@@ -8,7 +8,7 @@ const MAX_RANGE=50_000n,MIN_SPLIT=2_000n,MAX_ADDRESSES=10,CONCURRENCY=6;
 // Logs this close to the scanned head are fetched again on the next call, so a shallow reorg heals.
 const REORG_WINDOW=64n;
 
-export type FactoryMandate={id:number;blockHash:string;blockNumber:number;manager:Address;hook:Address;vault:Address;escrow:Address;registry:Address;followerBook:Address;poolId:Hex};
+export type FactoryMandate={id:number;blockHash:string;blockNumber:number;manager:Address;hook:Address;vault:Address;escrow:Address;registry?:Address;followerBook?:Address;poolId:Hex};
 export type Scope=Pick<Manifest,'hook'|'vault'|'escrow'|'registry'|'followerBook'>;
 export type TimelineEvent={transactionHash:Hex;logIndex:number;blockNumber:number;blockHash:Hex;blockTimestamp:number;address:Address;eventName:string;data:unknown};
 type Parsed=ReturnType<typeof parse>[number];
@@ -141,8 +141,10 @@ export class LogIndex{
     return logs.filter(l=>l.eventName==='MandateCreated').map(l=>{
       const {mandateId,manager,hook,vault,escrow,registry,followerBook,poolId}=l.args as any;
       const addon=attached.get(Number(mandateId))??{registry,followerBook};
+      // Staged creation emits zero addresses until the second transaction attaches support.
+      const real=(a?:string)=>a&&!/^0x0{40}$/i.test(a)?a as Address:undefined;
       return {id:Number(mandateId),blockHash:l.blockHash!,blockNumber:Number(l.blockNumber),manager,hook,vault,escrow,
-        registry:addon.registry||registry,followerBook:addon.followerBook||followerBook,poolId} as FactoryMandate;
+        registry:real(addon.registry)??real(registry),followerBook:real(addon.followerBook)??real(followerBook),poolId} as FactoryMandate;
     });
   }
 
@@ -151,7 +153,7 @@ export class LogIndex{
     const mandates=await this.factoryMandates();
     const scopes=[this.manifest.registry?{scope:this.manifest as Scope,from:BigInt(this.manifest.deploymentBlock)}:undefined,
       ...mandates.map(m=>({scope:{hook:m.hook,vault:m.vault,escrow:m.escrow,registry:m.registry,followerBook:m.followerBook} as Scope,from:BigInt(m.blockNumber)}))]
-      .filter((s):s is {scope:Scope;from:bigint}=>Boolean(s))
+      .filter((s):s is {scope:Scope;from:bigint}=>Boolean(s?.scope.registry))
       .filter((s,i,all)=>all.findIndex(o=>o.scope.registry!.toLowerCase()===s.scope.registry!.toLowerCase())===i);
     const perScope=await Promise.all(scopes.map(async({scope,from})=>(await this.timeline(scope,from)).filter(e=>e.eventName==='Recorded'&&e.address.toLowerCase()===scope.registry!.toLowerCase())));
     return perScope.flat().sort((a,b)=>a.blockNumber-b.blockNumber||a.logIndex-b.logIndex).map(e=>{

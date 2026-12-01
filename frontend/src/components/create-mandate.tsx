@@ -4,7 +4,7 @@ import {createPublicClient,createWalletClient,custom,http,getAddress,parseEventL
 import {PillarFactoryAbi} from '../../abi/index';
 import {json} from '../../shared/types';
 import {actionError} from '../../shared/errors';
-import {appChain,chainHex} from '../lib/chain';
+import {appChain,ensureChain} from '../lib/chain';
 import {sqrt,Q96} from '../../shared/math';
 import {short} from '../lib/format';
 
@@ -25,33 +25,32 @@ export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated
   const [budget,setBudget]=useState('12000'),[duration,setDuration]=useState('180'),[activationWindow,setActivationWindow]=useState('86400');
   const rpc=process.env.NEXT_PUBLIC_RPC_HTTP_URL??'https://unichain-sepolia-rpc.publicnode.com';
   const chain=appChain(chainId,rpc);
+  const [pending,setPending]=useState<{mandateId:bigint;escrow:Address;built:any}>();
   const connect=async()=>{if(!window.ethereum)throw new Error('Install an injected wallet');const [a]=await window.ethereum.request({method:'eth_requestAccounts'}) as Address[];
-    const current=await window.ethereum.request({method:'eth_chainId'});if(current!==chainHex(chainId))await window.ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:chainHex(chainId)}]});return a;};
+    await ensureChain(window.ethereum,chain);return a;};
+  const same=(x:unknown,y:unknown)=>String(x).toLowerCase()===String(y).toLowerCase();
+  // The setup service only prepares calldata, but the wallet signs it. Refuse anything that differs from what was asked.
+  const verifyBuilt=(built:any,input:Record<string,any>)=>{const t=built?.terms,k=built?.key;
+    const ok=t&&k&&same(t.manager,input.manager)&&same(t.buyer,input.buyer)&&same(t.managerRecipient,input.managerRecipient)
+      &&same(t.platformRecipient,input.platformRecipient)&&same(t.paymentToken,input.paymentToken)&&same(t.budget,input.budget)
+      &&same(t.durationSeconds,input.durationSeconds)&&same(t.activationDeadline,input.activationDeadline)
+      &&same(t.target0NetInput,input.target0NetInput)&&same(t.target1NetInput,input.target1NetInput)
+      &&Number(t.maxPriceMoveBps)===input.maxPriceMoveBps&&Number(t.platformFeeBps)===input.platformFeeBps
+      &&same(k.currency0,input.token0)&&same(k.currency1,input.token1)&&same(built.price,input.initialSqrtPriceX96)
+      &&Number(built.followerBps)===input.followerBps&&built.creationCodes?.length===5&&built.salts?.length===5;
+    if(!ok)throw new Error('The setup service returned terms that differ from your request. Nothing was sent.');};
+  const positive=(label:string,value:string)=>{if(!/^\d*\.?\d+$/.test(value)||Number(value)<=0)throw new Error(`${label} must be a positive number.`);};
 
   const submit=async()=>{
     if(submitting)return;
     setSubmitting(true);
+    let stage=pending;
     try{
       if(!factory)throw new Error('No factory is configured');
       if(tokens.length!==2)throw new Error('Two pool tokens are required');
-      setStatus('Mining hook address…');
       const a=await connect();
       const publicClient=createPublicClient({chain,transport:http(rpc)});
       const block=await publicClient.getBlock();
-      const now=Number(block.timestamp);
-      const [t0,t1]=BigInt(tokens[0].address)<BigInt(tokens[1].address)?[tokens[0],tokens[1]]:[tokens[1],tokens[0]];
-      const rawPrice=sqrt(parseUnits(price,18)*10n**BigInt(t1.decimals)*Q96*Q96/(10n**18n*10n**BigInt(t0.decimals)));
-      const body={input:{
-        token0:t0.address,token1:t1.address,manager:a,buyer:buyer?getAddress(buyer):a,managerRecipient:a,
-        platformRecipient:platform,paymentToken:payment.address,budget:parseUnits(budget,payment.decimals),
-        durationSeconds:BigInt(duration),activationDeadline:BigInt(now+Number(activationWindow)),
-        target0NetInput:parseUnits(target0,t0.decimals),target1NetInput:parseUnits(target1,t1.decimals),
-        maxPriceMoveBps:100,platformFeeBps:500,initialSqrtPriceX96:rawPrice,followerBps:1000
-      }};
-      const response=await fetch(`${API}/factory/build`,{method:'POST',headers:{'content-type':'application/json'},body:json(body)});
-      if(!response.ok)throw new Error((await response.json()).error??'Build failed');
-      const built=await response.json();
-      setStatus('Checking the gas needed to deploy the mandate core…');
       const wallet=createWalletClient({account:a,chain,transport:custom(window.ethereum!)});
       const limit=chainId===1301&&SEPOLIA_TRANSACTION_GAS_CAP<block.gasLimit?SEPOLIA_TRANSACTION_GAS_CAP:block.gasLimit;
       const sendCapped=async(call:any,label:string,gasLimit:bigint)=>{
@@ -66,20 +65,43 @@ export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated
         if(receipt.status!=='success')throw new Error(`${label} transaction failed`);
         return receipt;
       };
-      const coreCodes=built.creationCodes.slice(0,3) as [string,string,string];
-      const coreSalts=built.salts.slice(0,3) as [string,string,string];
-      const coreReceipt=await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'createMandateCore',
-        args:[coreCodes,coreSalts,built.key,BigInt(built.price),built.terms,built.policy]},'create mandate core',CORE_GAS_LIMIT);
-      const created=parseEventLogs({abi:PillarFactoryAbi,eventName:'MandateCreated',logs:coreReceipt.logs})
-        .find(log=>log.address.toLowerCase()===factory.toLowerCase())?.args;
-      if(!created)throw new Error('Missing mandate creation event');
-      const supportCodes=built.creationCodes.slice(3) as [string,string];
-      const supportSalts=built.salts.slice(3) as [string,string];
+      if(!stage){
+        positive('Budget',budget);positive('Price',price);positive('Depth target '+tokens[0].symbol,target0);positive('Depth target '+tokens[1].symbol,target1);
+        if(!/^\d+$/.test(duration)||Number(duration)<60||Number(duration)>2_592_000)throw new Error('Service duration must be between 60 and 2,592,000 seconds.');
+        if(!/^\d+$/.test(activationWindow)||Number(activationWindow)<60)throw new Error('Activation window must be at least 60 seconds.');
+        const buyerAddress=buyer?getAddress(buyer):a;
+        setStatus('Mining hook address…');
+        const now=Number(block.timestamp);
+        const [t0,t1]=BigInt(tokens[0].address)<BigInt(tokens[1].address)?[tokens[0],tokens[1]]:[tokens[1],tokens[0]];
+        const rawPrice=sqrt(parseUnits(price,18)*10n**BigInt(t1.decimals)*Q96*Q96/(10n**18n*10n**BigInt(t0.decimals)));
+        const input={
+          token0:t0.address,token1:t1.address,manager:a,buyer:buyerAddress,managerRecipient:a,
+          platformRecipient:platform,paymentToken:payment.address,budget:parseUnits(budget,payment.decimals),
+          durationSeconds:BigInt(duration),activationDeadline:BigInt(now+Number(activationWindow)),
+          target0NetInput:parseUnits(target0,t0.decimals),target1NetInput:parseUnits(target1,t1.decimals),
+          maxPriceMoveBps:100,platformFeeBps:500,initialSqrtPriceX96:rawPrice,followerBps:1000
+        };
+        const response=await fetch(`${API}/factory/build`,{method:'POST',headers:{'content-type':'application/json'},body:json({input})});
+        if(!response.ok)throw new Error((await response.json().catch(()=>({}))).error??'Build failed');
+        const built=await response.json();
+        verifyBuilt(built,input);
+        setStatus('Checking the gas needed to deploy the mandate core…');
+        const coreReceipt=await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'createMandateCore',
+          args:[built.creationCodes.slice(0,3),built.salts.slice(0,3),built.key,BigInt(built.price),built.terms,built.policy]},'create mandate core',CORE_GAS_LIMIT);
+        const created=parseEventLogs({abi:PillarFactoryAbi,eventName:'MandateCreated',logs:coreReceipt.logs})
+          .find(log=>log.address.toLowerCase()===factory.toLowerCase())?.args;
+        if(!created)throw new Error('Missing mandate creation event');
+        stage={mandateId:created.mandateId,escrow:created.escrow,built};
+        setPending(stage);
+      }
+      // Only the manager can attach support, so a failure here is retried from the same button.
+      const {built}=stage;
       await sendCapped({account:a,address:factory,abi:PillarFactoryAbi,functionName:'attachSupport',
-        args:[created.mandateId,supportCodes,supportSalts,built.key,built.followerBps]},'attach curator and follower book',SUPPORT_GAS_LIMIT);
-      setStatus(`Mandate created · escrow ${short(String(created.escrow))}`);
-      onCreated(created.escrow);
-    }catch(e){setStatus(actionError(e));}
+        args:[stage.mandateId,built.creationCodes.slice(3),built.salts.slice(3),built.key,built.followerBps]},'attach curator and follower book',SUPPORT_GAS_LIMIT);
+      setPending(undefined);
+      setStatus(`Mandate created · escrow ${short(String(stage.escrow))}`);
+      onCreated(stage.escrow);
+    }catch(e){setStatus(stage?`${actionError(e)} The mandate exists but setup is unfinished: press the button again to finish it before the buyer funds.`:actionError(e));}
     finally{setSubmitting(false);}
   };
 
@@ -93,7 +115,7 @@ export function CreateMandate({chainId,factory,tokens,payment,platform,onCreated
       <label>Depth target ({tokens[1]?.symbol})<input value={target1} onChange={e=>setTarget1(e.target.value)}/></label>
       <label>Service duration (seconds)<input value={duration} onChange={e=>setDuration(e.target.value)} inputMode="numeric"/></label>
       <label>Activation window (seconds)<input value={activationWindow} onChange={e=>setActivationWindow(e.target.value)} inputMode="numeric"/></label></div>
-    <button disabled={!factory||submitting} onClick={()=>void submit()}>Mine &amp; create</button>
+    <button disabled={!factory||submitting} onClick={()=>void submit()}>{pending?'Finish setup':'Mine & create'}</button>
     <p className="tx-status" aria-live="polite">{status||'Connect a wallet, then mine and create.'}</p>
   </section>;
 }

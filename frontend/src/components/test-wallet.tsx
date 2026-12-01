@@ -5,7 +5,7 @@ import {createPublicClient,createWalletClient,custom,erc20Abi,getAddress,http,pa
 import type {Asset} from '../../shared/types';
 import {TestTokenAbi} from '../../abi/index';
 import {actionError} from '../../shared/errors';
-import {appChain,chainHex} from '../lib/chain';
+import {appChain,ensureChain} from '../lib/chain';
 import {short,units} from '../lib/format';
 
 type Provider=NonNullable<Window['ethereum']>&{
@@ -47,7 +47,7 @@ export function TestWallet({chainId,mock,token0,token1}:{chainId:number;mock:boo
       if(!provider)throw Error('Open this page in a browser with an Ethereum wallet.');
       const accounts=await provider.request({method:'eth_requestAccounts'}) as Address[];
       if(!accounts.length)throw Error('Select a wallet account to continue.');
-      if(await provider.request({method:'eth_chainId'})!==chainHex(chainId))await provider.request({method:'wallet_switchEthereumChain',params:[{chainId:chainHex(chainId)}]});
+      await ensureChain(provider,chain);
       const [selected]=await provider.request({method:'eth_accounts'}) as Address[];
       const recipient=getAddress(selected);
       setAccount(recipient);

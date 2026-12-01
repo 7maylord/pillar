@@ -6,11 +6,11 @@ const addr=(n:number)=>`0x${n.toString(16).padStart(40,'0')}` as Address;
 const hash=(n:number,c='a')=>`0x${c.repeat(62)}${n.toString(16).padStart(2,'0')}` as Hex;
 const manifest:any={deploymentBlock:'1',hook:addr(2),vault:addr(3),escrow:addr(4)};
 const factory=addr(6);
-const created=(block:number,id:number,escrow:Address,emitter=factory,blockHash=hash(block))=>({
+const created=(block:number,id:number,escrow:Address,emitter=factory,blockHash=hash(block),support=true)=>({
   address:emitter,blockNumber:BigInt(block),blockHash,transactionHash:hash(100+block,'b'),logIndex:0,removed:false,transactionIndex:0,
   topics:encodeEventTopics({abi:PillarFactoryAbi,eventName:'MandateCreated',args:{mandateId:BigInt(id),manager:addr(9)}}),
   data:encodeAbiParameters([{type:'address'},{type:'address'},{type:'address'},{type:'address'},{type:'address'},{type:'bytes32'},{type:'bytes32'},{type:'bytes32'}],
-    [addr(10+id),addr(20+id),escrow,addr(30+id),addr(40+id),pad(toHex(1)),pad(toHex(2)),pad(toHex(3))])
+    [addr(10+id),addr(20+id),escrow,support?addr(30+id):addr(0),support?addr(40+id):addr(0),pad(toHex(1)),pad(toHex(2)),pad(toHex(3))])
 });
 const attached=(block:number,id:number)=>({address:factory,blockNumber:BigInt(block),blockHash:hash(block),transactionHash:hash(200+block,'c'),logIndex:0,removed:false,transactionIndex:0,
   topics:encodeEventTopics({abi:PillarFactoryAbi,eventName:'SupportAttached',args:{mandateId:BigInt(id)}}),
@@ -74,4 +74,12 @@ test('history the RPC has pruned is reported, not fatal, and does not hide newer
   const index=new LogIndex(rpc.client,manifest,{factory});
   assert.equal((await index.factoryMandates()).length,1);
   assert.equal(index.prunedThrough,50_000n,'the caller can see how far back history is missing');
+});
+
+test('a mandate whose support is not attached yet has no registry or follower book, rather than a zero address',async()=>{
+  const {client}=fake(100n,[created(5,1,addr(99),factory,hash(5),false)]);
+  const index=new LogIndex(client,manifest,{factory});
+  const [m]=await index.factoryMandates();
+  assert.equal(m.registry,undefined);assert.equal(m.followerBook,undefined);
+  assert.deepEqual(await index.curatorRecords(),[],'no registry means nothing to read records from');
 });

@@ -7,6 +7,7 @@ export function actionError(error:unknown):string{
   if(/RebalanceUnavailable|Cooldown/i.test(text))return 'Repair is unavailable or cooling down.';
   if(/Unauthorized/i.test(text))return 'Connected wallet is not authorized for this action.';
   if(/CapitalLocked/i.test(text))return 'Capital is locked until the service is terminal.';
+  if(/InsufficientGas/i.test(text))return 'Settlement needs more gas than was supplied; retry with a higher gas limit.';
   if(/NotYetExpired/i.test(text))return 'The mandate has not reached its end time.';
   if(/allowance|exceeds balance|SafeERC20/i.test(text))return 'Check the token balance and allowance.';
   return e.shortMessage??e.message??'Transaction failed.';
