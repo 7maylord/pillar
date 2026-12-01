@@ -22,6 +22,13 @@ a conservative inventory preflight with rounding headroom, and persistent pendin
 transaction reconciliation. The preflight avoids known-impossible broadcasts; exact
 contract simulation remains the authority for fees, rounding, and current state.
 
+Settlement is not coupled to the curator registry. The escrow records the result with a
+gas-capped low-level call whose return data is never copied, and emits `RegistryRecordFailed`
+if it fails. A registry that reverts, burns gas or has no code (a manager outside the factory
+flow can bind any address) therefore cannot strand the buyer's budget. Callers must supply
+enough gas for the capped call, otherwise `finalize` reverts with `InsufficientGas`, so a
+settler cannot skip a record by starving it. Four regression tests cover this.
+
 Residual risks:
 
 - The metric certifies local pool-curve capacity, not external fair value or an

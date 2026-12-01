@@ -165,7 +165,7 @@ they do **not** yet mirror each rebalance. See
   protocol rather than a one-off demo.
 - **Runs where it counts.** Contracts, the Next.js app (UI and API) and factory-created
   mandates are verified on a public testnet, not only in a local fixture.
-- **Measured claims.** 144 Solidity tests, 32 app tests, a Medusa campaign,
+- **Measured claims.** 148 Solidity tests, 32 app tests, a Medusa campaign,
   118 reference vectors, browser E2E, and published evidence docs. Roadmap items
   are labelled proposed, never presented as shipped.
 
@@ -207,7 +207,7 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
    pnpm test:judge    # optional: builds an isolated local Anvil + web stack
    ```
 
-   Expected: 144 Solidity tests, 32 Node tests, 118 depth vectors, an 8,192-call
+   Expected: 148 Solidity tests, 32 Node tests, 118 depth vectors, an 8,192-call
    invariant campaign, a Medusa campaign and Playwright flow all green. CI runs
    the same checks from `.github/workflows/pillar.yml`.
 
