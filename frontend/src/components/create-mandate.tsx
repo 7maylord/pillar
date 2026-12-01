@@ -8,7 +8,7 @@ import {appChain,chainHex} from '../lib/chain';
 import {sqrt,Q96} from '../../shared/math';
 import {short} from '../lib/format';
 
-const API=process.env.NEXT_PUBLIC_READ_API_URL??'http://127.0.0.1:3001';
+const API='/api';
 // Unichain Sepolia applies EIP-7825 to ordinary wallet transactions.
 const SEPOLIA_TRANSACTION_GAS_CAP=2n**24n;
 // Explicit wallet gas limits. The core deployment estimates near 11.5M; 15M is

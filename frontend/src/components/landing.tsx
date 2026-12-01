@@ -12,7 +12,7 @@ type Factory = {
   setup:{token0:Asset;token1:Asset;paymentToken:Asset;platform:Address;referenceEscrow:Address;mock:boolean};
   mandates:{id:number;escrow:Address;manager:Address}[];
 };
-const api=process.env.NEXT_PUBLIC_READ_API_URL??'http://127.0.0.1:3001';
+const api='/api';
 
 export function Landing(){
   const [factory,setFactory]=useState<Factory>();

@@ -34,7 +34,7 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
     await send(s.addresses.vault,PillarVaultAbi,'addLiquidity',[low,high,liquidity]);
   };
   const repair=async()=>{
-    const api=process.env.NEXT_PUBLIC_READ_API_URL??'http://127.0.0.1:3001';
+    const api='/api';
     const res=await fetch(api+'/mandates/'+s.addresses.escrow+'/management',{cache:'no-store'});
     if(!res.ok)throw new Error('Repair plan unavailable');
     const decision=await res.json();

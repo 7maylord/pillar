@@ -7,7 +7,17 @@
     "build": "node scripts/next.mjs build",
     "start": "node scripts/next.mjs start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit",
-    "test:browser": "playwright test"
+    "test": "node --import tsx --test test/*.test.ts shared/*.test.ts",
+    "test:browser": "playwright test",
+    "abi:export": "node --import tsx ../contracts/scripts/export-abis.ts",
+    "deploy:local": "node --import tsx ../contracts/scripts/deploy-local.ts",
+    "deploy:unichain": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/deploy-unichain.ts",
+    "deploy:factory": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/deploy-factory.ts",
+    "create:mandate": "node --env-file-if-exists=../contracts/.env.deploy --import tsx ../contracts/scripts/create-mandate.ts",
+    "test:hook": "node --import tsx ../contracts/scripts/test-hook.ts",
+    "verify:deployment": "node --import tsx ../contracts/scripts/verify-deployment.ts",
+    "demo": "node --import tsx ../contracts/scripts/demo.ts",
+    "test:e2e": "node --import tsx ../contracts/scripts/e2e.ts"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -20,6 +30,7 @@
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "tsx": "4.23.15",
     "typescript": "7.0.2"
   },
   "pnpm": {

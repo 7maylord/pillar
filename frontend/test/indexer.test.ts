@@ -1,0 +1,77 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {encodeAbiParameters,encodeEventTopics,getAddress,pad,toHex,type Address,type Hex} from 'viem';
+import {PillarFactoryAbi} from '../abi/index.ts';
+import {LogIndex} from '../src/server/indexer.ts';
+const addr=(n:number)=>`0x${n.toString(16).padStart(40,'0')}` as Address;
+const hash=(n:number,c='a')=>`0x${c.repeat(62)}${n.toString(16).padStart(2,'0')}` as Hex;
+const manifest:any={deploymentBlock:'1',hook:addr(2),vault:addr(3),escrow:addr(4)};
+const factory=addr(6);
+const created=(block:number,id:number,escrow:Address,emitter=factory,blockHash=hash(block))=>({
+  address:emitter,blockNumber:BigInt(block),blockHash,transactionHash:hash(100+block,'b'),logIndex:0,removed:false,transactionIndex:0,
+  topics:encodeEventTopics({abi:PillarFactoryAbi,eventName:'MandateCreated',args:{mandateId:BigInt(id),manager:addr(9)}}),
+  data:encodeAbiParameters([{type:'address'},{type:'address'},{type:'address'},{type:'address'},{type:'address'},{type:'bytes32'},{type:'bytes32'},{type:'bytes32'}],
+    [addr(10+id),addr(20+id),escrow,addr(30+id),addr(40+id),pad(toHex(1)),pad(toHex(2)),pad(toHex(3))])
+});
+const attached=(block:number,id:number)=>({address:factory,blockNumber:BigInt(block),blockHash:hash(block),transactionHash:hash(200+block,'c'),logIndex:0,removed:false,transactionIndex:0,
+  topics:encodeEventTopics({abi:PillarFactoryAbi,eventName:'SupportAttached',args:{mandateId:BigInt(id)}}),
+  data:encodeAbiParameters([{type:'address'},{type:'address'}],[addr(50+id),addr(60+id)])});
+const fake=(head:bigint,logs:any[],limit=50_000n)=>{
+  const calls:{from:bigint;to:bigint}[]=[];
+  return {calls,head:(n:bigint)=>{head=n;},client:{
+    getBlockNumber:async()=>head,
+    getLogs:async({fromBlock,toBlock}:{fromBlock:bigint;toBlock:bigint})=>{calls.push({from:fromBlock,to:toBlock});if(toBlock-fromBlock+1n>limit)throw new Error('exceed maximum block range');
+      return logs.filter(l=>l.blockNumber>=fromBlock&&l.blockNumber<=toBlock);},
+    getBlock:async({blockNumber}:any)=>({hash:hash(Number(blockNumber)),timestamp:blockNumber*10n})
+  } as any};
+};
+
+test('qualification intervals are derived only from Activated, state changes and Finalized',()=>{
+  const index=new LogIndex({} as any,manifest);
+  const event=(eventName:string,data:unknown,blockTimestamp=0)=>({eventName,data,blockTimestamp}) as any;
+  assert.deepEqual(index.qualificationIntervals([
+    event('ServiceStateChanged',{effectiveTimestamp:'90',qualified:true}),event('Activated',{startTime:'100',endTime:'200'}),
+    event('ServiceStateChanged',{effectiveTimestamp:'150',qualified:false}),event('ServiceStateChanged',{effectiveTimestamp:'170',qualified:true})]),
+    [{startTime:'100',endTime:'150',qualified:true},{startTime:'150',endTime:'170',qualified:false},{startTime:'170',endTime:null,qualified:true}]);
+  assert.deepEqual(index.qualificationIntervals([event('Activated',{startTime:'100',endTime:'200'}),event('Finalized',{},500)]),
+    [{startTime:'100',endTime:'200',qualified:true}],'a late Finalized closes the interval at the mandate end, not at settlement time');
+});
+
+test('mandate registry shows only logs emitted by the selected factory and merges attached support contracts',async()=>{
+  const {client}=fake(100n,[created(5,1,addr(99)),created(6,2,addr(98),addr(77)),attached(7,1)]);
+  const mandates=await new LogIndex(client,manifest,{factory}).factoryMandates();
+  assert.deepEqual(mandates.map(m=>[m.id,m.escrow,m.registry,m.followerBook]),[[1,addr(99),getAddress(addr(51)),getAddress(addr(61))]]);
+  assert.deepEqual(await new LogIndex(client,manifest).factoryMandates(),[],'without a factory there is nothing to list');
+});
+
+test('a range the RPC rejects is split until it fits, and only unseen blocks are scanned on the next read',async()=>{
+  const rpc=fake(9_000n,[created(5,1,addr(99))],3_000n);
+  const index=new LogIndex(rpc.client,manifest,{factory});
+  assert.equal((await index.factoryMandates()).length,1);
+  assert.ok(rpc.calls.some(c=>c.to-c.from+1n>3_000n)&&rpc.calls.some(c=>c.to-c.from+1n<=3_000n),'the oversized span was rejected, then retried smaller');
+  const before=rpc.calls.length;rpc.head(9_050n);
+  await index.factoryMandates();
+  const fresh=rpc.calls.slice(before);
+  assert.equal(fresh.length,1);assert.ok(fresh[0].from>8_900n,'the next scan resumes near the previous head, not at the start');
+  assert.equal((await index.factoryMandates()).length,1,'a mandate in the overlap window is not duplicated');
+});
+
+test('confirmations keep the reader behind the chain head',async()=>{
+  const rpc=fake(100n,[created(99,1,addr(99))]);
+  const index=new LogIndex(rpc.client,manifest,{factory,confirmations:2});
+  assert.deepEqual(await index.factoryMandates(),[],'block 99 is within 2 blocks of the head');
+  assert.equal(index.lastIndexed,98n);
+});
+
+test('timeline rejects a log whose block hash no longer matches the chain',async()=>{
+  const rpc=fake(100n,[{...created(5,1,addr(99),addr(4)),blockHash:hash(5,'c')}]);
+  await assert.rejects(new LogIndex(rpc.client,manifest).timeline(),/block changed/);
+});
+
+test('history the RPC has pruned is reported, not fatal, and does not hide newer mandates',async()=>{
+  const rpc=fake(120_000n,[created(110_000,1,addr(99))]);
+  const get=rpc.client.getLogs;
+  rpc.client.getLogs=async(args:any)=>{if(args.fromBlock<50_000n)throw Object.assign(new Error('RPC Request failed.'),{details:'pruned history unavailable'});return get(args);};
+  const index=new LogIndex(rpc.client,manifest,{factory});
+  assert.equal((await index.factoryMandates()).length,1);
+  assert.equal(index.prunedThrough,50_000n,'the caller can see how far back history is missing');
+});

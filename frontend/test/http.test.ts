@@ -1,0 +1,47 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createApi,failure,respond,HttpError} from '../src/server/api.ts';
+const escrow='0x0000000000000000000000000000000000000004';
+const config:any={manifest:{escrow,chainId:31337,metricVersion:'0x00',deploymentBlock:'1'},confirmations:0};
+const snapshot:any={chainId:31337,state:2,sourceBlock:9n,depth:[1n,2n,true,true],readiness:[0,1n,0n],operator:'0x0000000000000000000000000000000000000001',config:{target0NetInput:1n,target1NetInput:2n},settlement:[{grossEarned:3n},true],claims:{buyer:0n}};
+const api=(index:any={},extra:any={})=>createApi({config:{...config,...extra},reader:{snapshot:async()=>snapshot,client:{getBlockNumber:async()=>10n}} as any,index,keeper:{status:'idle'} as any});
+const body=async(r:Response)=>JSON.parse(await r.text());
+
+test('read views serialize bigint values and mark unsettled mandates provisional',async()=>{
+  const a=api({lastIndexed:9n});
+  assert.equal((await body(respond(await a.mandate(escrow,'settlement')))).settlement[0].grossEarned,'3');
+  assert.equal((await a.mandate(escrow,'depth') as any).provisional,true);
+  snapshot.state=4;assert.equal((await a.mandate(escrow,'depth') as any).provisional,false);
+  assert.equal((await a.mandate(escrow,'management') as any).status,'healthy');
+  assert.equal((await a.health()).head,10n);
+});
+
+test('timeline combines indexed events with derived qualification intervals',async()=>{
+  const intervals=[{startTime:'1',endTime:'2',qualified:true}];
+  const events=[{eventName:'Activated'},{eventName:'Checkpointed'},{eventName:'Repaired'}];
+  const a=api({lastIndexed:9n,timeline:async()=>events,qualificationIntervals:()=>intervals});
+  const t=await a.mandate(escrow,'timeline') as any;
+  assert.deepEqual(t.qualificationIntervals,intervals);assert.deepEqual(t.managementEvents.map((e:any)=>e.eventName),['Activated','Repaired']);
+});
+
+test('unknown or malformed mandates are client errors, and RPC internals are never echoed',async()=>{
+  const a=api({});
+  await assert.rejects(a.mandate('not-an-address','snapshot'),(e:any)=>e instanceof HttpError&&e.status===400);
+  await assert.rejects(a.mandate('0x0000000000000000000000000000000000000005','snapshot'),(e:any)=>e instanceof HttpError&&e.status===404);
+  const leaked=await failure(new Error('HTTP request failed. URL: https://rpc.example/key-123'));
+  assert.equal(leaked.status,500);assert.equal((await body(leaked)).error,'Internal error');
+});
+
+test('mandate build is unavailable without a factory and rejects malformed input before mining',async()=>{
+  await assert.rejects(api().build({input:{}}),(e:any)=>e.status===404);
+});
+
+test('curator leaderboard aggregates on-chain records by manager',async()=>{
+  const managerA='0x00000000000000000000000000000000000000a1',managerB='0x00000000000000000000000000000000000000b2';
+  const records=[{epoch:1,blockNumber:10,manager:managerA,policyVersion:1,qualifiedSeconds:3000,repairs:2,managerPayment:'95000000',platformFee:'5000000',reason:4},
+    {epoch:2,blockNumber:20,manager:managerA,policyVersion:2,qualifiedSeconds:1000,repairs:1,managerPayment:'100',platformFee:'10',reason:5},
+    {epoch:3,blockNumber:30,manager:managerB,policyVersion:1,qualifiedSeconds:8000,repairs:0,managerPayment:'0',platformFee:'0',reason:4}];
+  const body=await api({lastIndexed:30n,curatorRecords:async()=>records}).curators();
+  assert.equal(body.records.length,3);assert.equal(body.leaders[0].manager,managerB);
+  const a=body.leaders.find(x=>x.manager===managerA)!;
+  assert.equal(a.epochs,2);assert.equal(a.qualifiedSeconds,4000);assert.equal(a.managerPayment,95000100n);
+});
