@@ -14,7 +14,7 @@ transaction, not a redeploy.
 
 > **Live beta on Unichain Sepolia (chain 1301).** Create new mandates through
 > [factory `0xe94d5e08d9b819ff39582a0ae2a85131390026d2`](https://sepolia.uniscan.xyz/address/0xe94d5e08d9b819ff39582a0ae2a85131390026d2).
-> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0x016777bbc03cb79686ad8afa019eb431a01f47bc30fbef2af7fe93a614523173) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
+> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0xabfd419196e7d09ebf40fa1dc4f9fe2d7291abe8572932bd0aed4aa51110f139) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
 
 ---
 
@@ -181,47 +181,101 @@ they do **not** yet mirror each rebalance. See
 - `docs/` — specification, evidence, roadmap and plans. Env files live beside
   the code that uses them; real env files are gitignored.
 
-## Prerequisites and verification
+## Reproduce from a fresh clone
 
-Foundry 1.5.1 / Solidity 0.8.26, Node 24.15.0, pnpm 10.25.0, Python 3. Medusa
-1.3.1 for the optional local fuzz campaign.
+Prerequisites: Foundry 1.5.1 / Solidity 0.8.26, Node 24.15.0, pnpm 10.25.0
+(`corepack enable`), Python 3, Git, Anvil. Medusa 1.3.1 is optional for fuzzing.
+There is intentionally **no root `node_modules`** — each app owns its install.
 
-```sh
-pnpm --dir backend install --frozen-lockfile
-pnpm --dir frontend install --frozen-lockfile
-pnpm deps:bootstrap
-pnpm contracts:fmt && pnpm contracts:build && pnpm contracts:test
-pnpm contracts:invariants && pnpm contracts:gas
-pnpm test && pnpm typecheck && pnpm build
-pnpm fuzz:medusa   # optional, local only
-```
+1. **Clone and install both apps.** The Foundry dependencies are restored from
+   pinned revisions by the bootstrap script, not committed as submodules.
 
-## Run it
+   ```sh
+   git clone <repo-url> pillar && cd pillar
+   pnpm --dir backend install --frozen-lockfile
+   pnpm --dir frontend install --frozen-lockfile
+   pnpm deps:bootstrap
+   pnpm abi:export
+   ```
 
-**Local (Anvil, 31337):** `pnpm dev:chain`, `pnpm dev:backend`, `pnpm dev:frontend`,
-then `pnpm abi:export && pnpm deploy:local && pnpm demo && pnpm test:e2e`. Open
-`http://127.0.0.1:3000`.
+2. **Verify the whole build.**
 
-Run `pnpm test:judge` for the native browser rehearsal and transaction receipts.
+   ```sh
+   pnpm contracts:fmt && pnpm contracts:build && pnpm contracts:test
+   pnpm contracts:invariants && pnpm contracts:gas
+   pnpm test && pnpm typecheck && pnpm build
+   pnpm fuzz:medusa   # optional, local only; provisions crytic-compile itself
+   pnpm test:judge    # optional: builds an isolated local Anvil + API + web stack
+   ```
 
-**Testnet beta:** copy `contracts/.env.deploy.example`,
-`backend/.env.backend.example`, `frontend/.env.frontend.example` to their local
-counterparts and set a funded `PRIVATE_KEY`. Then optionally
-`pnpm deploy:factory` and, with parameters built by `POST /factory/build`,
-`pnpm create:mandate`. Run the backend and frontend directly with pnpm. Details in
-[docs/TESTNET_DEPLOYMENT.md](docs/TESTNET_DEPLOYMENT.md).
+   Expected: 134 Solidity tests, 21 Node tests, 118 depth vectors, an 8,192-call
+   invariant campaign, a Medusa campaign and Playwright flow all green. CI runs
+   the same checks from `.github/workflows/pillar.yml`.
 
-Anyone can smoke-test the hook with their own funded testnet key:
+3. **Run the local demo.** Three terminals:
 
-```sh
-PRIVATE_KEY=0x... pnpm test:hook
-```
+   ```sh
+   pnpm dev:chain       # Anvil, chain 31337
+   pnpm dev:backend     # Fastify read API, port 3001
+   pnpm dev:frontend    # Next.js, port 3000
+   ```
 
-It uses the deployed long-lived factory, mints the public mock assets, funds and
-seeds a mandate, activates, creates a shortfall with a mock swap, repairs it,
-then finalizes, claims and redeems the follower. Each transaction hash and the
-settlement are written to `data/tester-1301-<id>.json`. Only a small amount of
-Unichain Sepolia ETH is needed for gas; no running backend is required.
+   Then, in a fourth terminal:
+
+   ```sh
+   pnpm abi:export && pnpm deploy:local && pnpm verify:deployment
+   pnpm demo && pnpm test:e2e && pnpm test:browser   # browser needs Playwright Chrome
+   ```
+
+   Open `http://127.0.0.1:3000`. The local manifest is written to
+   `deployments/31337.json` and copied to `frontend/public/deployment.json`.
+
+4. **Run against the public testnet.** Copy the three `.example` env files next
+   to their code (`contracts/.env.deploy`, `backend/.env.backend`,
+   `frontend/.env.frontend`) and set a funded testnet `PRIVATE_KEY`. Then:
+
+   ```sh
+   pnpm deploy:factory      # optional: the pinned factory is already deployed
+   pnpm dev:backend         # loads backend/.env.backend automatically
+   pnpm dev:frontend        # loads frontend/.env.frontend automatically
+   ```
+
+   Open the dashboard, connect a wallet on Unichain Sepolia, and create a
+   mandate. `FACTORY_ADDRESS` defaults to the deployed factory in
+   `deployments/factory-1301.json`. Set `INDEXER_START_BLOCK` near the current
+   head when using a fresh indexer DB; public RPCs prune deployment-era logs.
+   Keep `KEEPER_ENABLED=false` for a manual walkthrough — the UI signs each
+   action. See [deployment notes](docs/TESTNET_DEPLOYMENT.md).
+
+5. **Smoke-test the hook without the UI.**
+
+   ```sh
+   PRIVATE_KEY=0x... pnpm test:hook
+   ```
+
+   The script walks the whole lifecycle with your key and writes
+   `data/tester-1301-<id>.json`. For a real fee-paying example, follow the two
+   wallet + follower walkthrough in `docs/TESTNET_DEPLOYMENT.md`.
+
+## Command reference
+
+| Command | What it does |
+| --- | --- |
+| `pnpm contracts:fmt / build / test / invariants / gas` | Forge checks from the root (`--root contracts`) |
+| `pnpm test / typecheck / build` | Backend tests and both app builds |
+| `pnpm abi:export` | Regenerates `backend/abi/index.ts` and `frontend/abi/index.ts` from Solidity artifacts |
+| `pnpm deps:bootstrap` | Restores pinned Solidity libraries into `lib/` and verifies source hashes |
+| `pnpm dev:chain / dev:backend / dev:frontend` | Local full-stack servers |
+| `pnpm deploy:local / demo / verify:deployment / test:e2e` | Local Anvil lifecycle |
+| `pnpm test:judge` | Self-contained local browser rehearsal with receipts |
+| `pnpm deploy:factory / create:mandate` | Deploy a new factory / create a mandate on the configured chain |
+| `pnpm test:hook` | Full public-testnet smoke test with your own `PRIVATE_KEY` |
+| `pnpm fuzz:medusa / test:browser` | Optional local fuzz campaign / Playwright checks |
+
+Run `pnpm abi:export` after any contract change; backend and frontend imports
+must match the compiled build. Env files live beside the code that uses them
+(`contracts/.env.*`, `backend/.env.*`, `frontend/.env.*`); real files are
+gitignored.
 
 ## Documentation map
 
