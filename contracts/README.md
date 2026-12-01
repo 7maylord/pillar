@@ -52,7 +52,7 @@ own buffer. For wallet-driven flows use the staged path:
 
 `MandateCreated` from stage 1 intentionally carries zero addresses for registry
 and follower book; read `mandates(id)` after stage 2 to get the final stack. The
-backend indexer merges `SupportAttached` events for discovery.
+app's log reader merges `SupportAttached` events for discovery.
 
 Current beta factory: `0xe94d5e08d9b819ff39582a0ae2a85131390026d2` on Unichain
 Sepolia (chain 1301). See `../docs/TESTNET_DEPLOYMENT.md` for the receipt and
@@ -104,8 +104,8 @@ CI runs from the root (`../.github/workflows/pillar.yml`).
 
 - Keep `libs = ["../lib"]` and the explicit remappings in `foundry.toml`;
   auto-detection is disabled deliberately.
-- Run `pnpm abi:export` after any ABI change; backend and frontend import from
-  their own `abi/index.ts` files.
+- Run `pnpm abi:export` after any ABI change; the frontend imports from
+  `frontend/abi/`.
 - Add negative tests for new authorization paths and refresh `snapshots/` when
   gas-relevant logic changes.
 - Check `forge build --sizes` after every change; `PillarVault` is close to the

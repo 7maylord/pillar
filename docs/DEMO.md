@@ -1,11 +1,10 @@
 # Deterministic local demo
 
 Prerequisites: Foundry 1.5.1, Node 24.15.0, pnpm 10.25.0, Python 3, and the exact
-pinned dependencies. Use separate terminals for the persistent chain, backend,
-and frontend processes.
+pinned dependencies. Use separate terminals for the persistent chain and the Next.js
+app (UI and API).
 
 ```sh
-pnpm --dir backend install --frozen-lockfile
 pnpm --dir frontend install --frozen-lockfile
 pnpm deps:bootstrap
 pnpm contracts:build
@@ -22,11 +21,9 @@ pnpm demo
 pnpm test:e2e
 ```
 
-Then start the read service and dashboard in separate terminals:
+Then start the dashboard (it serves the read API under `/api`):
 
 ```sh
-cp .env.example .env
-pnpm dev:backend
 pnpm dev:frontend
 ```
 

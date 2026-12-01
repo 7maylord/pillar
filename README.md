@@ -136,8 +136,8 @@ Mandates issued by the earlier beta factory retain their original accounting.
 
 ### Automation and tooling
 
-- Restart-aware keeper, persistent SQLite indexer, read-only Fastify API,
-  headless reconciled demo, and a Next.js dashboard with direct-chain fallback
+- Cron-driven keeper, stateless log reader and read API served as Next.js route
+  handlers, headless reconciled demo, and a dashboard with direct-chain fallback
 - Off-chain salt mining exposed through `POST /factory/build`; `GET /factory`
   discovers every mandate from indexed `MandateCreated` events
 - Medusa fuzz harness with shared Forge state machine; CI runs the full Forge,
@@ -163,9 +163,9 @@ they do **not** yet mirror each rebalance. See
 - **One permanent address.** The factory means no redeploy per mandate, no key
   rotation, and a stable integration point — the practical shape of a long-term
   protocol rather than a one-off demo.
-- **Runs where it counts.** Contracts, backend, frontend and factory-created
+- **Runs where it counts.** Contracts, the Next.js app (UI and API) and factory-created
   mandates are verified on a public testnet, not only in a local fixture.
-- **Measured claims.** 134 Solidity tests, 21 backend tests, a Medusa campaign,
+- **Measured claims.** 144 Solidity tests, 32 app tests, a Medusa campaign,
   118 reference vectors, browser E2E, and published evidence docs. Roadmap items
   are labelled proposed, never presented as shipped.
 
@@ -174,10 +174,10 @@ they do **not** yet mirror each rebalance. See
 - `contracts/` — Foundry project (`src/`, `test/`, `script/`, `scripts/`,
   `foundry.toml`, `remappings.txt`). Dependencies stay in root `lib/` via
   `../lib`; run Forge from `contracts/` or `forge --root contracts`.
-- `backend/` — independent pnpm app: chain reader, indexer, keeper, read API,
-  EIP-712 typed-data builders and CREATE2 mandate builder.
-- `frontend/` — independent pnpm Next.js app: dashboard, wallet controls,
-  leaderboard, follower book and "Create mandate" form.
+- `frontend/` — the single pnpm Next.js app, deployable to Vercel as is. UI:
+  dashboard, wallet controls, leaderboard, follower book and "Create mandate"
+  form. Server (`src/server/`, exposed under `/api`): chain reader, log
+  indexer, keeper, EIP-712 typed-data builders and CREATE2 mandate builder.
 - `docs/` — specification, evidence, roadmap and plans. Env files live beside
   the code that uses them; real env files are gitignored.
 
@@ -185,14 +185,13 @@ they do **not** yet mirror each rebalance. See
 
 Prerequisites: Foundry 1.5.1 / Solidity 0.8.26, Node 24.15.0, pnpm 10.25.0
 (`corepack enable`), Python 3, Git, Anvil. Medusa 1.3.1 is optional for fuzzing.
-There is intentionally **no root `node_modules`** — each app owns its install.
+There is intentionally **no root `node_modules`** — `frontend/` owns the install.
 
-1. **Clone and install both apps.** The Foundry dependencies are restored from
+1. **Clone and install.** The Foundry dependencies are restored from
    pinned revisions by the bootstrap script, not committed as submodules.
 
    ```sh
    git clone <repo-url> pillar && cd pillar
-   pnpm --dir backend install --frozen-lockfile
    pnpm --dir frontend install --frozen-lockfile
    pnpm deps:bootstrap
    pnpm abi:export
@@ -205,22 +204,21 @@ There is intentionally **no root `node_modules`** — each app owns its install.
    pnpm contracts:invariants && pnpm contracts:gas
    pnpm test && pnpm typecheck && pnpm build
    pnpm fuzz:medusa   # optional, local only; provisions crytic-compile itself
-   pnpm test:judge    # optional: builds an isolated local Anvil + API + web stack
+   pnpm test:judge    # optional: builds an isolated local Anvil + web stack
    ```
 
-   Expected: 134 Solidity tests, 21 Node tests, 118 depth vectors, an 8,192-call
+   Expected: 144 Solidity tests, 32 Node tests, 118 depth vectors, an 8,192-call
    invariant campaign, a Medusa campaign and Playwright flow all green. CI runs
    the same checks from `.github/workflows/pillar.yml`.
 
-3. **Run the local demo.** Three terminals:
+3. **Run the local demo.** Two terminals:
 
    ```sh
    pnpm dev:chain       # Anvil, chain 31337
-   pnpm dev:backend     # Fastify read API, port 3001
-   pnpm dev:frontend    # Next.js, port 3000
+   pnpm dev:frontend    # Next.js (UI + /api), port 3000
    ```
 
-   Then, in a fourth terminal:
+   Then, in a third terminal:
 
    ```sh
    pnpm abi:export && pnpm deploy:local && pnpm verify:deployment
@@ -230,20 +228,19 @@ There is intentionally **no root `node_modules`** — each app owns its install.
    Open `http://127.0.0.1:3000`. The local manifest is written to
    `deployments/31337.json` and copied to `frontend/public/deployment.json`.
 
-4. **Run against the public testnet.** Copy the three `.example` env files next
-   to their code (`contracts/.env.deploy`, `backend/.env.backend`,
-   `frontend/.env.frontend`) and set a funded testnet `PRIVATE_KEY`. Then:
+4. **Run against the public testnet.** Copy the two `.example` env files next
+   to their code (`contracts/.env.deploy`, `frontend/.env.frontend`) and set a funded testnet `PRIVATE_KEY`. Then:
 
    ```sh
    pnpm deploy:factory      # optional: the pinned factory is already deployed
-   pnpm dev:backend         # loads backend/.env.backend automatically
    pnpm dev:frontend        # loads frontend/.env.frontend automatically
    ```
 
    Open the dashboard, connect a wallet on Unichain Sepolia, and create a
    mandate. `FACTORY_ADDRESS` defaults to the deployed factory in
-   `deployments/factory-1301.json`. Set `INDEXER_START_BLOCK` near the current
-   head when using a fresh indexer DB; public RPCs prune deployment-era logs.
+   `deployments/factory-1301.json`. Public RPCs prune `eth_getLogs`
+   history, so set `RPC_HTTP_URL` to a provider with full log history (or set
+   `INDEXER_START_BLOCK`); the API reports any gap as `historyPrunedThrough`.
    Keep `KEEPER_ENABLED=false` for a manual walkthrough — the UI signs each
    action. See [deployment notes](docs/TESTNET_DEPLOYMENT.md).
 
@@ -257,24 +254,40 @@ There is intentionally **no root `node_modules`** — each app owns its install.
    `data/tester-1301-<id>.json`. For a real fee-paying example, follow the two
    wallet + follower walkthrough in `docs/TESTNET_DEPLOYMENT.md`.
 
+## Deploy to Vercel
+
+Import the repository with **Root Directory = `frontend`**. The UI and `/api` routes
+deploy together; nothing else needs hosting. Set the variables from
+`frontend/.env.frontend.example` (at least `NEXT_PUBLIC_CHAIN_ID`,
+`NEXT_PUBLIC_RPC_HTTP_URL`, and a full-history `RPC_HTTP_URL`).
+
+- The app is stateless. It reads the chain directly and each warm instance caches
+  its log scans; there is no database to provision.
+- The factory release (`frontend/abi/release.ts`) and Unichain Sepolia deployment
+  records (`frontend/deployments/`) are committed, so the build needs no Foundry
+  output. After a contract change run `pnpm abi:export` and commit the result.
+- The keeper is optional (`KEEPER_ENABLED`) and runs from the cron in
+  `frontend/vercel.json`. Every-minute cron needs a Pro plan; on Hobby change the
+  schedule to daily. Set `CRON_SECRET` before enabling it.
+
 ## Command reference
 
 | Command | What it does |
 | --- | --- |
 | `pnpm contracts:fmt / build / test / invariants / gas` | Forge checks from the root (`--root contracts`) |
-| `pnpm test / typecheck / build` | Backend tests and both app builds |
-| `pnpm abi:export` | Regenerates `backend/abi/index.ts` and `frontend/abi/index.ts` from Solidity artifacts |
+| `pnpm test / typecheck / build` | App tests, typecheck and production build |
+| `pnpm abi:export` | Regenerates `frontend/abi/` (ABIs and the factory release) and bundled deployment records from Solidity artifacts |
 | `pnpm deps:bootstrap` | Restores pinned Solidity libraries into `lib/` and verifies source hashes |
-| `pnpm dev:chain / dev:backend / dev:frontend` | Local full-stack servers |
+| `pnpm dev:chain / dev:frontend` | Local chain and the Next.js app |
 | `pnpm deploy:local / demo / verify:deployment / test:e2e` | Local Anvil lifecycle |
 | `pnpm test:judge` | Self-contained local browser rehearsal with receipts |
 | `pnpm deploy:factory / create:mandate` | Deploy a new factory / create a mandate on the configured chain |
 | `pnpm test:hook` | Full public-testnet smoke test with your own `PRIVATE_KEY` |
 | `pnpm fuzz:medusa / test:browser` | Optional local fuzz campaign / Playwright checks |
 
-Run `pnpm abi:export` after any contract change; backend and frontend imports
-must match the compiled build. Env files live beside the code that uses them
-(`contracts/.env.*`, `backend/.env.*`, `frontend/.env.*`); real files are
+Run `pnpm abi:export` after any contract change; the app's ABIs and factory
+release must match the compiled build. Env files live beside the code that uses them
+(`contracts/.env.*`, `frontend/.env.*`); real files are
 gitignored.
 
 ## Documentation map

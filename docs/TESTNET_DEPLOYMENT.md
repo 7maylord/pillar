@@ -52,10 +52,9 @@ finalize/claim after the 1-hour duration.
 
 ## Native release and judge flow
 
-Use Node 24, pnpm, Foundry and Solidity 0.8.26. The backend reads the compiled artifacts from `contracts/out`. From the repository root:
+Use Node 24, pnpm, Foundry and Solidity 0.8.26. `pnpm abi:export` copies the compiled factory release from `contracts/out` into `frontend/abi/release.ts`, which the app and scripts read. From the repository root:
 
 ```sh
-pnpm --dir backend install --frozen-lockfile
 pnpm --dir frontend install --frozen-lockfile
 pnpm contracts:build
 pnpm contracts:test
@@ -68,11 +67,9 @@ pnpm preflight:factory
 
 For Sepolia, configure `contracts/.env.deploy` from its example and use the existing mock tokens, lens, swap router and PoolManager recorded in `deployments/1301.json`. The preflight checks chain identity, infrastructure code, deployment gas and signer balance. It sends no transaction. When ready to broadcast, run `pnpm deploy:factory` once. The deployment tool verifies the registered bytecode hashes and writes `deployments/factory-1301.json` with the factory address and issuance block. Repeating the command reuses the recorded matching release.
 
-Use `backend/.env.backend.example` and `frontend/.env.frontend.example` as templates. Both apps load their service env files directly. The backend discovers the new factory record automatically. Remove legacy `FACTORY_ADDRESS` and `INDEXER_START_BLOCK` overrides for this release and use a fresh index database. Set `FRONTEND_ORIGIN` to the browser origin when hosting the API separately. Build with the intended public RPC and API URLs before starting the frontend.
+Use `frontend/.env.frontend.example` as the template. The app discovers the new factory record automatically (after `pnpm abi:export` bundles it). Remove legacy `FACTORY_ADDRESS` and `INDEXER_START_BLOCK` overrides for this release. The API is served by the same Next.js app, so no separate origin or API URL is needed. Build with the intended public RPC URLs before starting the frontend.
 
 ```sh
-pnpm --dir backend start
-# In a separate terminal
 pnpm --dir frontend build
 pnpm --dir frontend start
 ```

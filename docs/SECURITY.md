@@ -31,8 +31,10 @@ Residual risks:
   plans inside the fixed policy.
 - Asset support assumes ordinary non-rebasing ERC-20 semantics. Transfer-tax and
   short-transfer behavior is rejected; a production asset allowlist is absent.
-- The keeper is single-process prototype automation. Backend loss does not affect
-  onchain settlement, but it can delay repairs.
+- The keeper runs from a cron-triggered route with no stored state; a missed or
+  failed run does not affect onchain settlement, but it can delay repairs. It
+  treats an unconfirmed transaction from its key (pending nonce ahead of latest)
+  as blocking, and the cron route rejects callers without `CRON_SECRET`.
 - The Medusa campaign (`pnpm fuzz:medusa`) adds a second, independent stateful
   engine over the same real-core state machine: 30 seconds with four workers
   produced ~10,000 calls, 24 passing tests including the bool-returning
@@ -50,7 +52,7 @@ The current factory constructor pins a PoolManager and the creation-code hashes
 of the hook, vault, escrow, curator registry, and follower book. Each issuance
 checks all five hashes and constructs the constructor arguments on chain. A
 component deployment or binding failure rolls back the issuance. The release
-identity starts with the chosen factory address. The backend and deployment
+identity starts with the chosen factory address. The app and deployment
 tooling compare its chain, runtime code, PoolManager, and approvals with the
 release artifacts. The previously published Sepolia factory predates these checks.
 
@@ -68,7 +70,7 @@ who also receives manager, platform, and follower payments. A wallet can hold
 all those entitlements. The book rejects its own address as a separate escrow
 beneficiary because it only distributes the recorded follower allocation.
 
-A local Anvil issuance through the backend builder used 13,634,238 gas and
+A local Anvil issuance through the app's mandate builder used 13,634,238 gas and
 emitted the predicted hook, vault and escrow addresses. This receipt was
 produced on disposable chain 31337. It establishes integration between the
 release artifacts, API and factory.
