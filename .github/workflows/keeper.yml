@@ -1,10 +1,11 @@
 name: Keeper
 
-# Free replacement for Vercel Cron (which needs Pro for sub-daily schedules). GitHub runs
-# schedules at best every 5 minutes and may delay them; the vault's own cooldown keeps that safe.
+# Manual by default. A schedule is free only in public repos; in a private repo on the Free plan,
+# every-5-minutes is ~8,640 billed minutes a month against ~2,000 included. To schedule it, make
+# the repo public (or accept the cost) and add under `on:`:
+#   schedule:
+#     - cron: '*/5 * * * *'
 on:
-  schedule:
-    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 permissions: {}

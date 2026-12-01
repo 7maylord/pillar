@@ -229,11 +229,11 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
    `deployments/31337.json` and copied to `frontend/public/deployment.json`.
 
 4. **Run against the public testnet.** Copy the two `.example` env files next
-   to their code (`contracts/.env.deploy`, `frontend/.env.frontend`) and set a funded testnet `PRIVATE_KEY`. Then:
+   to their code (`contracts/.env.deploy`, `frontend/.env`) and set a funded testnet `PRIVATE_KEY`. Then:
 
    ```sh
    pnpm deploy:factory      # optional: the pinned factory is already deployed
-   pnpm dev:frontend        # loads frontend/.env.frontend automatically
+   pnpm dev:frontend        # loads frontend/.env automatically
    ```
 
    Open the dashboard, connect a wallet on Unichain Sepolia, and create a
@@ -258,7 +258,7 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
 
 Import the repository with **Root Directory = `frontend`**. The UI and `/api` routes
 deploy together; nothing else needs hosting. Set the variables from
-`frontend/.env.frontend.example` (at least `NEXT_PUBLIC_CHAIN_ID`,
+`frontend/.env.example` (at least `NEXT_PUBLIC_CHAIN_ID`,
 `NEXT_PUBLIC_RPC_HTTP_URL`, and a full-history `RPC_HTTP_URL`).
 
 - The app is stateless. It reads the chain directly and each warm instance caches
@@ -266,10 +266,11 @@ deploy together; nothing else needs hosting. Set the variables from
 - The factory release (`frontend/abi/release.ts`) and Unichain Sepolia deployment
   records (`frontend/deployments/`) are committed, so the build needs no Foundry
   output. After a contract change run `pnpm abi:export` and commit the result.
-- The keeper is optional (`KEEPER_ENABLED`). `.github/workflows/keeper.yml` calls
-  `/api/cron/keeper` every 5 minutes for free; add repository secrets
-  `KEEPER_APP_URL` (the deployed origin) and `CRON_SECRET` (same value as in
-  Vercel). Vercel Cron works too but sub-daily schedules need a Pro plan.
+- The keeper is optional (`KEEPER_ENABLED`). Something must call
+  `GET /api/cron/keeper` with `Authorization: Bearer $CRON_SECRET`: an external
+  scheduler (for example cron-job.org), Vercel Cron (sub-daily needs Pro), or
+  `.github/workflows/keeper.yml` (manual by default; scheduling is free only in
+  public repos).
 
 ## Command reference
 
