@@ -4,7 +4,7 @@
 
 The factory in this source release pins one PoolManager and the five component creation-code hashes at deployment. It constructs all constructor arguments on chain. The deployment script verifies the runtime, PoolManager and hashes before writing the factory record. Run `pnpm contracts:build` before running the deployment tool or backend so both use the approved artifacts.
 
-The current Unichain Sepolia factory is `0xe94d5e08d9b819ff39582a0ae2a85131390026d2` (deployed in block 69,136,892). It adds staged creation (`createMandateCore` + `attachSupport`) so each wallet transaction stays under the EIP-7825 gas cap. The release check reads back the factory runtime, PoolManager and all five component approvals. [Public receipt](https://sepolia.uniscan.xyz/tx/0xabfd419196e7d09ebf40fa1dc4f9fe2d7291abe8572932bd0aed4aa51110f139) · [Factory record](../deployments/factory-1301.json)
+The current Unichain Sepolia factory is `0x814badbccdffcb15431274ec1ef02c93881431cf` (deployed in block 69,300,187). It adds staged creation (`createMandateCore` + `attachSupport`) so each wallet transaction stays under the EIP-7825 gas cap. The release check reads back the factory runtime, PoolManager and all five component approvals. [Public receipt](https://sepolia.uniscan.xyz/tx/0xabfd419196e7d09ebf40fa1dc4f9fe2d7291abe8572932bd0aed4aa51110f139) · [Factory record](../deployments/factory-1301.json)
 
 ### Historical beta deployments
 
@@ -65,7 +65,7 @@ pnpm test:judge
 pnpm preflight:factory
 ```
 
-For Sepolia, configure `contracts/.env.deploy` from its example and use the existing mock tokens, lens, swap router and PoolManager recorded in `deployments/1301.json`. The preflight checks chain identity, infrastructure code, deployment gas and signer balance. It sends no transaction. When ready to broadcast, run `pnpm deploy:factory` once. The deployment tool verifies the registered bytecode hashes and writes `deployments/factory-1301.json` with the factory address and issuance block. Repeating the command reuses the recorded matching release.
+For Sepolia, configure `contracts/.env` from its example and use the existing mock tokens, lens, swap router and PoolManager recorded in `deployments/1301.json`. The preflight checks chain identity, infrastructure code, deployment gas and signer balance. It sends no transaction. When ready to broadcast, run `pnpm deploy:factory` once. The deployment tool verifies the registered bytecode hashes and writes `deployments/factory-1301.json` with the factory address and issuance block. Repeating the command reuses the recorded matching release.
 
 Use `frontend/.env.example` as the template. The app discovers the new factory record automatically (after `pnpm abi:export` bundles it). Remove legacy `FACTORY_ADDRESS` and `INDEXER_START_BLOCK` overrides for this release. The API is served by the same Next.js app, so no separate origin or API URL is needed. Build with the intended public RPC URLs before starting the frontend.
 

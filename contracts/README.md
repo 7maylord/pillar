@@ -54,7 +54,7 @@ own buffer. For wallet-driven flows use the staged path:
 and follower book; read `mandates(id)` after stage 2 to get the final stack. The
 app's log reader merges `SupportAttached` events for discovery.
 
-Current beta factory: `0xe94d5e08d9b819ff39582a0ae2a85131390026d2` on Unichain
+Current beta factory: `0x814badbccdffcb15431274ec1ef02c93881431cf` on Unichain
 Sepolia (chain 1301). See `../docs/TESTNET_DEPLOYMENT.md` for the receipt and
 verified mandates.
 

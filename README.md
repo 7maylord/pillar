@@ -13,8 +13,8 @@ the whole system is deployed by one permanent factory — each new mandate is a
 transaction, not a redeploy.
 
 > **Live beta on Unichain Sepolia (chain 1301).** Create new mandates through
-> [factory `0xe94d5e08d9b819ff39582a0ae2a85131390026d2`](https://sepolia.uniscan.xyz/address/0xe94d5e08d9b819ff39582a0ae2a85131390026d2).
-> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0xabfd419196e7d09ebf40fa1dc4f9fe2d7291abe8572932bd0aed4aa51110f139) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
+> [factory `0x814badbccdffcb15431274ec1ef02c93881431cf`](https://sepolia.uniscan.xyz/address/0x814badbccdffcb15431274ec1ef02c93881431cf).
+> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0x4076f43c510abdd4c9b735b910813aeb27701b0919a42d8e70cdc056c9cf5658) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
 
 ---
 
@@ -229,7 +229,7 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
    `deployments/31337.json` and copied to `frontend/public/deployment.json`.
 
 4. **Run against the public testnet.** Copy the two `.example` env files next
-   to their code (`contracts/.env.deploy`, `frontend/.env`) and set a funded testnet `PRIVATE_KEY`. Then:
+   to their code (`contracts/.env`, `frontend/.env`) and set a funded testnet `PRIVATE_KEY`. Then:
 
    ```sh
    pnpm deploy:factory      # optional: the pinned factory is already deployed
