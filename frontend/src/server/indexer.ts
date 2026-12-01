@@ -4,7 +4,7 @@ import {json,type Manifest} from '../../shared/types.ts';
 
 const abi=[...PillarHookAbi,...PillarVaultAbi,...ServiceEscrowAbi,...PillarDeployerAbi,...PillarFactoryAbi,...CuratorRegistryAbi,...FollowerBookAbi];
 // Public RPCs cap eth_getLogs by block range (publicnode: 50,000) and by address count (10).
-const MAX_RANGE=50_000n,MIN_SPLIT=2_000n,MAX_ADDRESSES=10,CONCURRENCY=6;
+const MAX_RANGE=50_000n,MAX_ADDRESSES=10,CONCURRENCY=6;
 // Logs this close to the scanned head are fetched again on the next call, so a shallow reorg heals.
 const REORG_WINDOW=64n;
 
@@ -18,17 +18,6 @@ const max=(a:bigint,b:bigint)=>a>b?a:b;
 
 class Pruned extends Error{}
 const isPruned=(error:unknown)=>/pruned|history unavailable|missing trie node/i.test(String((error as {details?:string})?.details??(error as Error)?.message??''));
-
-/** Fetches a block range, halving it when the RPC rejects the span. */
-async function getLogsSplit(client:PublicClient,address:Address[],from:bigint,to:bigint):Promise<Log[]>{
-  try{return await client.getLogs({address,fromBlock:from,toBlock:to});}
-  catch(error){
-    if(isPruned(error))throw new Pruned();
-    if(to-from<MIN_SPLIT)throw error;
-    const mid=from+(to-from)/2n;
-    return [...await getLogsSplit(client,address,from,mid),...await getLogsSplit(client,address,mid+1n,to)];
-  }
-}
 
 async function pool<T,R>(items:T[],work:(item:T)=>Promise<R>):Promise<R[]>{
   const out:R[]=new Array(items.length);let next=0;
@@ -49,6 +38,8 @@ export class LogIndex{
   private scans=new Map<string,{scanned:bigint;logs:Parsed[]}>();
   private inflight=new Map<string,Promise<Parsed[]>>();
   private stamps=new Map<string,number>();
+  // Largest eth_getLogs span the RPC has accepted. Providers differ (publicnode 50,000; free tiers as low as 10).
+  private maxRange=MAX_RANGE;
   constructor(readonly client:PublicClient,readonly manifest:Manifest,readonly options:{confirmations?:number;startBlock?:bigint;factory?:Address}={}){}
   get factory(){return this.options.factory;}
 
@@ -56,6 +47,21 @@ export class LogIndex{
   async head(){
     const head=await this.client.getBlockNumber({cacheTime:0}),depth=BigInt(this.options.confirmations??0);
     return this.lastIndexed=head>depth?head-depth:0n;
+  }
+
+  /** Fetches a block range, halving it when the RPC rejects the span, and remembers the span that worked. */
+  private async getLogsSplit(address:Address[],from:bigint,to:bigint):Promise<Log[]>{
+    try{return await this.client.getLogs({address,fromBlock:from,toBlock:to});}
+    catch(error){
+      if(isPruned(error))throw new Pruned();
+      const status=(error as {status?:number}).status,span=to-from+1n;
+      // Rate limiting and server faults are not range problems; shrinking the span would only multiply requests.
+      if(span<=1n||status===429||(status!==undefined&&status>=500))throw error;
+      const half=span/2n;
+      if(half<this.maxRange)this.maxRange=half;
+      const mid=from+half-1n;
+      return [...await this.getLogsSplit(address,from,mid),...await this.getLogsSplit(address,mid+1n,to)];
+    }
   }
 
   private floor(from:bigint){return this.options.startBlock!==undefined?max(from,this.options.startBlock):from;}
@@ -69,12 +75,13 @@ export class LogIndex{
       const resume=entry.scanned<from?from:max(from,entry.scanned-REORG_WINDOW+1n);
       if(resume>head)return entry.logs;
       const ranges:[bigint,bigint][]=[];
-      for(let start=resume;start<=head;start+=MAX_RANGE)ranges.push([start,start+MAX_RANGE-1n<head?start+MAX_RANGE-1n:head]);
+      const width=this.maxRange;
+      for(let start=resume;start<=head;start+=width)ranges.push([start,start+width-1n<head?start+width-1n:head]);
       const groups:Address[][]=[];
       for(let i=0;i<addresses.length;i+=MAX_ADDRESSES)groups.push(addresses.slice(i,i+MAX_ADDRESSES));
       const jobs=ranges.flatMap(range=>groups.map(group=>({group,range})));
       const fetched=(await pool(jobs,async({group,range})=>{
-        try{return await getLogsSplit(this.client,group,range[0],range[1]);}
+        try{return await this.getLogsSplit(group,range[0],range[1]);}
         catch(error){if(error instanceof Pruned){this.prunedThrough=max(this.prunedThrough,range[1]);return [];}throw error;}
       })).flat();
       const logs=[...entry.logs.filter(l=>l.blockNumber!==null&&l.blockNumber<resume),...parse(fetched)];

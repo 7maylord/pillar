@@ -83,3 +83,19 @@ test('a mandate whose support is not attached yet has no registry or follower bo
   assert.equal(m.registry,undefined);assert.equal(m.followerBook,undefined);
   assert.deepEqual(await index.curatorRecords(),[],'no registry means nothing to read records from');
 });
+
+test('an RPC that caps eth_getLogs at a few blocks is learned once, then never asked for more',async()=>{
+  const rpc=fake(300n,[created(5,1,addr(99)),created(250,2,addr(98))],10n);
+  const index=new LogIndex(rpc.client,manifest,{factory});
+  assert.deepEqual((await index.factoryMandates()).map(m=>m.id),[1,2]);
+  rpc.calls.length=0;rpc.head(400n);
+  await index.factoryMandates();
+  assert.ok(rpc.calls.every(c=>c.to-c.from+1n<=10n),'later scans use the learned span, with no rejected attempts');
+});
+
+test('rate limiting is surfaced, not mistaken for a range limit',async()=>{
+  const rpc=fake(100n,[]);let calls=0;
+  rpc.client.getLogs=async()=>{calls++;throw Object.assign(new Error('Too Many Requests'),{status:429});};
+  await assert.rejects(new LogIndex(rpc.client,manifest,{factory}).factoryMandates(),/Too Many/);
+  assert.equal(calls,1,'no splitting storm on a 429');
+});
