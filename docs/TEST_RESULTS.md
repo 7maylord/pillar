@@ -285,10 +285,35 @@ deterministic keeper campaign, receipt reconciliation, and both Playwright tests
 `deployments/31337.json` records that source commit; `deployments/demo-evidence.json`
 records the resulting transaction hashes and exact 9,500/500/2,000 USDC split.
 
+## Audit pass and testnet re-run, 1 December 2026
+
+A review of the contracts and the app found and fixed: unauthenticated `attachSupport` (a stranger
+could fix the follower split and enroll as the sole follower), mandate creation not bound to the
+named manager (record pollution and address squatting), a zero-address follower book that broke
+the dashboard between the two creation transactions, a missing add-chain fallback for wallets,
+and an unverified setup-service response. Each contract fix has a regression test that fails
+without it. Forge: 148 tests in 16 suites; app: 33 tests; typecheck, production build and
+`pnpm test:judge` (browser wallet lifecycle) pass.
+
+The factory was redeployed on Unichain Sepolia as `0x814badbccdffcb15431274ec1ef02c93881431cf`
+(block 69,300,187, [deployment tx](https://sepolia.uniscan.xyz/tx/0x4076f43c510abdd4c9b735b910813aeb27701b0919a42d8e70cdc056c9cf5658)).
+Its runtime, PoolManager and all five component approvals verify against the committed release.
+
+`pnpm test:hook` ran the full lifecycle twice through it (mint, create, attach support, follow,
+seed, activate, swap into shortfall, repair, finalize, all claims, follower yield and redeem).
+Both settled 171 of 180 qualified seconds with a 600 USDC buyer refund. Simulated from a stranger
+account against the live factory, `createMandateCore` and `attachSupport` both revert
+`Unauthorized`, while the named manager passes the check.
+
+| Mandate | Escrow | Transactions |
+| --- | --- | --- |
+| #1 | `0xE5Ba8EE18A0c7580A512906321C3dEfAF107966d` | 23 |
+| #2 | `0x5306aE213d3ED418fbd4bC9C04224C71672694a6` | 23 |
+
 ## Remaining validation
 
 CI is configured but has not run on a hosted runner. No independent audit,
-mainnet-fork campaign, public testnet deployment, production asset allowlist, or
+mainnet-fork campaign, production asset allowlist, or
 human-narrated video has been completed. Transfer tests do not certify arbitrary
 ERC-20s; rebasing/callback-bearing assets remain unsupported. The local evidence is
 commit-pinned but is not a public or production deployment.
