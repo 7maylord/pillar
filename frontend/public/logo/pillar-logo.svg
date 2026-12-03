@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="1680" height="384">
+  <rect x="14" y="8" width="68" height="12" rx="3" fill="#C6F25B"/>
+  <rect x="34" y="24" width="28" height="7" rx="1.5" fill="#C6F25B"/>
+  <rect x="34" y="34" width="28" height="7" rx="1.5" fill="#FF6B5B"/>
+  <rect x="34" y="44" width="28" height="28" rx="1.5" fill="#C6F25B"/>
+  <rect x="14" y="76" width="68" height="12" rx="3" fill="#C6F25B"/><g transform="translate(122 16)">
+  <clipPath id="cap"><rect x="-2" y="0" width="300" height="64"/></clipPath>
+  <g clip-path="url(#cap)" fill="none" stroke="#F2F7F3" stroke-width="10" stroke-linejoin="miter">
+    <g transform="translate(0 0)"><path d="M5 0V64M5 5H24a14 14 0 0 1 0 28H5"/></g>
+    <g transform="translate(55 0)"><path stroke="#C6F25B" d="M5 0V64"/></g>
+    <g transform="translate(77 0)"><path d="M5 0V59H38"/></g>
+    <g transform="translate(127 0)"><path d="M5 0V59H38"/></g>
+    <g transform="translate(177 0)"><path d="M1 68L23 -4L45 68M10 44H36"/></g>
+    <g transform="translate(235 0)"><path d="M5 0V64M5 5H24a14 14 0 0 1 0 28H5M22 33L43 70"/></g>
+  </g></g></svg>
