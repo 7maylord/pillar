@@ -42,3 +42,6 @@ frontend/.env.frontend
 frontend/.env.local
 .DS_Store
 **/.DS_Store
+
+# Specs, evidence and pitch material stay local
+/docs/
