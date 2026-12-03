@@ -4,7 +4,7 @@ import {useEffect,useMemo,useState} from 'react';
 import {createPublicClient,createWalletClient,custom,erc20Abi,getAddress,http,parseUnits,type Address,type Hex} from 'viem';
 import type {Asset} from '../../shared/types';
 import {TestTokenAbi} from '../../abi/index';
-import {actionError} from '../../shared/errors';
+import {actionError} from '../../shared/errors';import {toast} from 'sonner';
 import {appChain,ensureChain} from '../lib/chain';
 import {short,units} from '../lib/format';
 
@@ -60,7 +60,7 @@ export function TestWallet({chainId,mock,token0,token1}:{chainId:number;mock:boo
       const mined=await client.waitForTransactionReceipt({hash});
       if(mined.status!=='success')throw Error('The mint transaction reverted.');
       setReceipt(mined.transactionHash);setStatus('Minted 20,000 mock '+asset.symbol+' to '+short(recipient)+'.');setRefresh(n=>n+1);
-    }catch(e){setStatus(actionError(e));}finally{setBusy(false);}
+    }catch(e){const m=actionError(e);setStatus(m);toast.error(m);}finally{setBusy(false);}
   }
   const mintable=mock&&(chainId===1301||chainId===31337);
   const assets=[token0,token1];

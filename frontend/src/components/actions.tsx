@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';import {createPublicClient,createWallet
 import {PillarVaultAbi,ServiceEscrowAbi,FollowerBookAbi,PillarLensAbi,PoolSwapTestAbi} from '../../abi/index';
 import {appChain,ensureChain} from '../lib/chain';
 import {floorTick,liquidityFor} from '../../shared/math';
-import {actionError} from '../../shared/errors';
+import {actionError} from '../../shared/errors';import {toast} from 'sonner';
 import {lifecycleTiming} from '../../shared/lifecycle';
 declare global{interface Window{ethereum?:{request(args:{method:string;params?:unknown[]}):Promise<unknown>}}}
 type Props={snapshot:any;refresh:()=>void};
@@ -19,13 +19,13 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
   const [amount0,setAmount0]=useState('1000'),[amount1,setAmount1]=useState('1000'),[nextOperator,setNextOperator]=useState('');
   const rpc=process.env.NEXT_PUBLIC_RPC_HTTP_URL??'http://127.0.0.1:8545',chain=appChain(Number(s.chainId),rpc);
   const connect=async()=>{if(!window.ethereum)throw new Error('Install an injected wallet');const [a]=await window.ethereum.request({method:'eth_requestAccounts'}) as Address[];await ensureChain(window.ethereum,chain);setAccount(a);return a;};
-  const send=async(address:Address,abi:any,functionName:string,args:any[]=[])=>{setBusy(true);try{setStatus('Waiting for wallet…');const a=await connect();const wallet=createWalletClient({account:a,chain,transport:custom(window.ethereum!)});const client=createPublicClient({chain,transport:http(rpc)});const {request}=await client.simulateContract({account:a,address,abi,functionName,args});const hash=await wallet.writeContract(request);let confirmed=hash;setStatus('Pending confirmation…');const receipt=await client.waitForTransactionReceipt({hash,onReplaced:r=>{confirmed=r.transaction.hash;setStatus(`Transaction ${r.reason}: ${confirmed.slice(0,10)}…`);}});if(receipt.status!=='success'||receipt.to?.toLowerCase()!==address.toLowerCase())throw new Error('Transaction failed');setStatus(`Confirmed ${confirmed}`);refresh();}catch(e){setStatus(actionError(e));}finally{setBusy(false);}};
+  const send=async(address:Address,abi:any,functionName:string,args:any[]=[])=>{setBusy(true);try{setStatus('Waiting for wallet…');const a=await connect();const wallet=createWalletClient({account:a,chain,transport:custom(window.ethereum!)});const client=createPublicClient({chain,transport:http(rpc)});const {request}=await client.simulateContract({account:a,address,abi,functionName,args});const hash=await wallet.writeContract(request);let confirmed=hash;setStatus('Pending confirmation…');const receipt=await client.waitForTransactionReceipt({hash,onReplaced:r=>{confirmed=r.transaction.hash;setStatus(`Transaction ${r.reason}: ${confirmed.slice(0,10)}…`);}});if(receipt.status!=='success'||receipt.to?.toLowerCase()!==address.toLowerCase())throw new Error('Transaction failed');setStatus(`Confirmed ${confirmed}`);refresh();}catch(e){const m=actionError(e);setStatus(m);toast.error(m);}finally{setBusy(false);}};
   const same=(a:string|undefined)=>Boolean(a&&account&&a.toLowerCase()===account.toLowerCase());
   const isManager=same(s.terms.manager),isBuyer=same(s.terms.buyer),canRepair=isManager||same(s.operator);
   const role=[isManager&&'manager',isBuyer&&'buyer'].filter(Boolean).join(' and ')||'viewer';
   const client=createPublicClient({chain,transport:http(rpc)});
   const tickPrice=(tick:number)=>client.readContract({address:s.addresses.lens,abi:PillarLensAbi,functionName:'sqrtPriceAtTick',args:[tick]});
-  const run=async(action:()=>Promise<void>)=>{setBusy(true);try{await action();}catch(e){setStatus(actionError(e));}finally{setBusy(false);}};
+  const run=async(action:()=>Promise<void>)=>{setBusy(true);try{await action();}catch(e){const m=actionError(e);setStatus(m);toast.error(m);}finally{setBusy(false);}};
   const seed=async()=>{
     const center=floorTick(Number(s.slot0[1]),s.poolKey.tickSpacing),low=center-120,high=center+120;
     const [lower,upper]=await Promise.all([tickPrice(low),tickPrice(high)]);
@@ -48,7 +48,7 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
   };
   const timing=lifecycleTiming(s.state,s.terms.activationDeadline,s.clock[0].endTime,s.sourceTimestamp);
   const amounts=()=>[parseUnits(amount0||'0',s.assets.token0.decimals),parseUnits(amount1||'0',s.assets.token1.decimals)];
-  const withAmounts=(action:(values:bigint[])=>void)=>{try{action(amounts());}catch{setStatus('Enter valid non-negative token amounts');}};
+  const withAmounts=(action:(values:bigint[])=>void)=>{try{action(amounts());}catch{setStatus('Enter valid non-negative token amounts');toast.error('Enter valid non-negative token amounts');}};
   const setup=s.state<2,active=s.state===2,ended=s.state>=3;
   // A factory mandate is created in two transactions; funding before the second would strand its follower book.
   const incomplete=Boolean(s.followerActions&&!s.addresses.followerBook);
@@ -62,7 +62,7 @@ export function Actions({snapshot:s,refresh}:Props){const [account,setAccount]=u
   </div>;
   return <section className="panel actions" aria-labelledby="actions-title">
     <div className="section-head"><div><span className="eyebrow">Wallet actions</span><h2 id="actions-title">{setup?'Prepare the mandate':ended?'Collect payouts':timing.canFinalize?'Settle the mandate':'Manage active service'}</h2></div>
-      <button className="ghost" disabled={busy} onClick={()=>connect().catch(e=>setStatus(e.message))}>{account?`${account.slice(0,6)}…${account.slice(-4)}`:'Connect wallet'}</button></div>
+      <button className="ghost" disabled={busy} onClick={()=>connect().catch(e=>{setStatus(e.message);toast.error(e.message);})}>{account?`${account.slice(0,6)}…${account.slice(-4)}`:'Connect wallet'}</button></div>
     <p className="muted">{account?'Connected as '+role+'.':'Connect a wallet to see the actions available to its role.'}</p>
     <div className="tx-status" role="status">{status}</div>
     <fieldset className="flow-controls" disabled={busy}>

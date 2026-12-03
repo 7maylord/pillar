@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useState} from 'react';
-import type {Address} from 'viem';
+import type {Address} from 'viem';import {toast} from 'sonner';
 import type {Asset} from '../../shared/types';
 import {short} from '../lib/format';
 import {CreateMandate} from './create-mandate';
@@ -28,7 +28,7 @@ export function Landing(){
         if(!data.setup)throw Error('Missing setup');
         setFactory(data);setError('');
       }catch{
-        if(!controller.signal.aborted){setFactory(undefined);setError('The setup API is unavailable. Reconnecting…');}
+        if(!controller.signal.aborted){setFactory(undefined);setError('The setup API is unavailable. Reconnecting…');toast.error('The setup API is unavailable. Reconnecting…',{id:'setup-api'});}
       }finally{
         if(!controller.signal.aborted)timer=setTimeout(load,10000);
       }
