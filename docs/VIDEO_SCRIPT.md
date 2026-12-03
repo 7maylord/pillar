@@ -32,5 +32,23 @@ be produced by the submitter.
   USDC stays in the book. Customer conversion is the pitch hypothesis. Use the
   local mock-asset label throughout.
 
+### Reproducing on the public beta (recommended for the final video)
+
+The deployed factory is on Unichain Sepolia (chain 1301) at
+`0xe94d5e08d9b819ff39582a0ae2a85131390026d2`. Anyone with a small amount of
+testnet ETH can reproduce a complete lifecycle with:
+
+```sh
+PRIVATE_KEY=0x... pnpm test:hook
+```
+
+That script creates a mandate, mints the public mock assets, funds it, seeds
+liquidity, activates, creates a shortfall with a mock swap, repairs it, then
+finalizes and claims. It writes every transaction hash and the settlement to
+`data/tester-1301-<id>.json`. A verified run produced 171 of 180 qualified
+seconds and a 600 mock-USDC buyer refund. If you narrate that run instead of the
+local 50-minute fixture, update the numbers on slides 1 and 4 and in the
+3:20–4:05 section consistently.
+
 Record a fresh deterministic run, keep transaction hashes visible, use a human
 voice, export below five minutes, and publish at a URL accessible without sign-in.
