@@ -250,6 +250,31 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
    The script walks the whole lifecycle with your key and writes
    `data/tester-1301-<id>.json`.
 
+## Two-wallet and follower walkthrough (Unichain Sepolia)
+
+For a real fee-paying run with a manager, a buyer and followers. Each signing
+wallet needs testnet ETH for gas. A separate buyer or follower can open the same
+landing page to mint their own mock USDC.
+
+1. **Mint.** Open the landing page, connect the manager wallet and mint mock USDC
+   and mock WETH.
+2. **Create the mandate.** Select **Create mandate** and choose the service
+   budget, buyer and duration. The frontend estimates the exact factory call,
+   checks the chain limit and simulates at that gas before asking for a
+   signature. The confirmed creation receipt opens the new escrow; share that
+   mandate URL with the other wallets.
+3. **Fund and enroll.** On the mandate page the buyer approves and funds the
+   budget. Enroll any followers before activation. For the default 1:1 demo the
+   manager deposits 1,000 of each asset, places the initial range and activates
+   the three-minute window.
+4. **Create a shortfall, then repair.** Approve the mock swap, move the price
+   below the range and allow some shortfall time. Use **Repair liquidity** while
+   the mandate is active and check that depth qualifies again.
+5. **Settle.** After expiry, finalize and claim the buyer refund. Claim the
+   manager and platform earnings and redeem each follower's principal and yield.
+   Use real block time on Sepolia and inspect the confirmed transactions on
+   Uniscan.
+
 ## Deploy to Vercel
 
 Import the repository with **Root Directory = `frontend`**. The UI and `/api` routes
