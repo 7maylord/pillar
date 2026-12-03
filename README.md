@@ -14,7 +14,7 @@ transaction, not a redeploy.
 
 > **Live beta on Unichain Sepolia (chain 1301).** Create new mandates through
 > [factory `0x814badbccdffcb15431274ec1ef02c93881431cf`](https://sepolia.uniscan.xyz/address/0x814badbccdffcb15431274ec1ef02c93881431cf).
-> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0x4076f43c510abdd4c9b735b910813aeb27701b0919a42d8e70cdc056c9cf5658) · [Judge walkthrough](docs/TESTNET_DEPLOYMENT.md#native-release-and-judge-flow)
+> [Deployment receipt](https://sepolia.uniscan.xyz/tx/0x4076f43c510abdd4c9b735b910813aeb27701b0919a42d8e70cdc056c9cf5658)
 
 ---
 
@@ -149,9 +149,7 @@ No dynamic fees, no custom curve, no proxy/upgradable implementation — the poo
 keeps the standard constant-product curve and a static 0.3% fee, and contract
 code is immutable. No external price oracle, asset allowlist, independent audit
 or comparative benchmark results yet. Followers currently share service yield;
-they do **not** yet mirror each rebalance. See
-[testnet readiness](docs/TESTNET_READINESS.md) and
-[security](docs/SECURITY.md).
+they do **not** yet mirror each rebalance.
 
 ## Why a judge should care
 
@@ -178,8 +176,7 @@ they do **not** yet mirror each rebalance. See
   dashboard, wallet controls, leaderboard, follower book and "Create mandate"
   form. Server (`src/server/`, exposed under `/api`): chain reader, log
   indexer, keeper, EIP-712 typed-data builders and CREATE2 mandate builder.
-- `docs/` — specification, evidence, roadmap and plans. Env files live beside
-  the code that uses them; real env files are gitignored.
+- Env files live beside the code that uses them; real env files are gitignored.
 
 ## Reproduce from a fresh clone
 
@@ -242,7 +239,7 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
    history, so set `RPC_HTTP_URL` to a provider with full log history (or set
    `INDEXER_START_BLOCK`); the API reports any gap as `historyPrunedThrough`.
    Keep `KEEPER_ENABLED=false` for a manual walkthrough — the UI signs each
-   action. See [deployment notes](docs/TESTNET_DEPLOYMENT.md).
+   action.
 
 5. **Smoke-test the hook without the UI.**
 
@@ -251,8 +248,7 @@ There is intentionally **no root `node_modules`** — `frontend/` owns the insta
    ```
 
    The script walks the whole lifecycle with your key and writes
-   `data/tester-1301-<id>.json`. For a real fee-paying example, follow the two
-   wallet + follower walkthrough in `docs/TESTNET_DEPLOYMENT.md`.
+   `data/tester-1301-<id>.json`.
 
 ## Deploy to Vercel
 
@@ -296,13 +292,3 @@ Run `pnpm abi:export` after any contract change; the app's ABIs and factory
 release must match the compiled build. Env files live beside the code that uses them
 (`contracts/.env.*`, `frontend/.env.*`); real files are
 gitignored.
-
-## Documentation map
-
-- [Implementation status](docs/IMPLEMENTATION_STATUS.md) — milestone-by-milestone evidence
-- [Improvement roadmap](docs/PILLAR_IMPROVEMENT_ROADMAP.md) — claims, criticisms, white-space features and what remains proposed
-- [Production implementation plan](docs/PRODUCTION_IMPLEMENTATION_PLAN.md) — architecture and release gates
-- [Testnet readiness](docs/TESTNET_READINESS.md) / [deployment](docs/TESTNET_DEPLOYMENT.md)
-- [Security](docs/SECURITY.md), [gas report](docs/GAS_REPORT.md),
-  [dependency baseline](docs/DEPENDENCIES.md), [deterministic demo](docs/DEMO.md)
-- Original specification: [PILLAR_README_PRD_TRD.md](PILLAR_README_PRD_TRD.md)

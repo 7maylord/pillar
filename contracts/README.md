@@ -2,8 +2,7 @@
 
 Foundry project for the Pillar measured-liquidity protocol. Solidity `0.8.26`,
 Cancun, `via_ir = true` with `optimizer_runs = 1` so the vault stays below the
-EIP-170 size limit. See `../PILLAR_README_PRD_TRD.md` for the specification and
-`../docs/DEPENDENCIES.md` for pinned dependency provenance.
+EIP-170 size limit.
 
 ## Layout
 
@@ -55,8 +54,7 @@ and follower book; read `mandates(id)` after stage 2 to get the final stack. The
 app's log reader merges `SupportAttached` events for discovery.
 
 Current beta factory: `0x814badbccdffcb15431274ec1ef02c93881431cf` on Unichain
-Sepolia (chain 1301). See `../docs/TESTNET_DEPLOYMENT.md` for the receipt and
-verified mandates.
+Sepolia (chain 1301).
 
 ## Commands
 
@@ -110,8 +108,4 @@ CI runs from the root (`../.github/workflows/pillar.yml`).
   gas-relevant logic changes.
 - Check `forge build --sizes` after every change; `PillarVault` is close to the
   EIP-170 limit.
-- Production claims must be backed by `../docs/IMPLEMENTATION_STATUS.md`;
-  proposed work stays in the roadmap and production plan.
-
-Further reading: `../docs/REBALANCING.md`, `../docs/VAULT.md`,
-`../docs/SERVICE_ACCOUNTING.md`, `../docs/DEPTH_MATH.md`, `../docs/SECURITY.md`.
+- Keep claims limited to what the tests and the deployed beta demonstrate; proposed work stays proposed.
